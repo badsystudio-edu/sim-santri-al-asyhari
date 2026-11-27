@@ -14,6 +14,11 @@ const NAV_ITEMS = [
   { key: "nilai", label: "Nilai", icon: "🧮", roles: ["admin", "guru_mapel", "pengajar_tpq", "pimpinan"] },
   { key: "raport", label: "Raport", icon: "📄", roles: ["admin", "guru_mapel", "pengajar_tpq", "pimpinan", "wali_santri"] },
   { key: "isiraport", label: "Isi Raport", icon: "📝", roles: ["admin", "guru_mapel", "pengajar_tpq"] },
+  { key: "scan", label: "Scan Kehadiran", icon: "📷", roles: ["admin", "pimpinan", "guru_mapel", "pengajar_tpq"] },
+  { key: "kehadiranpegawai", label: "Kehadiran Guru", icon: "🗓️", roles: ["admin", "pimpinan"] },
+  { key: "dokumen", label: "Dokumen Terbit", icon: "🔏", roles: ["admin", "pimpinan"] },
+  { key: "profilyayasan", label: "Profil Lembaga", icon: "🏛️", roles: ["admin", "pimpinan"] },
+  { key: "kartupegawai", label: "Kartu Guru/Warga", icon: "🪪", roles: ["admin"] },
   { key: "hafalan", label: "Hafalan", icon: "📖", roles: ["admin", "pengajar_tpq", "pimpinan"] },
   { key: "santri", label: "Santri", icon: "👤", roles: ["admin", "guru_mapel", "pengajar_tpq", "pimpinan"] },
   { key: "kartu", label: "Kartu Santri", icon: "🪪", roles: ["admin"] },
@@ -43,6 +48,11 @@ function teksHalaman(h) {
   return "-";
 }
 
+// Logo yayasan (unggahan admin; cadangan: logo bawaan) di sebelah kiri nama pengguna.
+function logoYayasanHtml(ukuran) {
+  return `<img class="logo-yys" src="${esc(window.__logoYayasan || "assets/logo.png")}" alt="Logo" style="width:${ukuran}px;height:${ukuran}px;" onerror="this.style.visibility='hidden'">`;
+}
+
 function avatarKecil(profil, ukuran) {
   // Foto dimuat belakangan oleh foto.js (hidrasiFoto) memakai atribut data-foto-*;
   // sebelum foto tiba (atau jika tidak punya foto) yang tampil adalah huruf inisial.
@@ -64,27 +74,28 @@ function Shell(activeKey, innerHtml) {
     <div class="layout-desktop">
       <nav class="side-nav">
         <div style="display:flex;align-items:center;gap:8px;padding:8px 12px 18px;">
-          ${avatarKecil(profil, 34)}
+          ${logoYayasanHtml(34)}
           <div>
             <div style="font-weight:700;font-size:13px;">SIM Santri</div>
-            <div style="font-size:10px;color:var(--text-muted);">Al Asyhari</div>
+            <div style="font-size:10px;color:var(--text-muted);">${esc(window.__namaYayasan || "Al Asyhari")}</div>
           </div>
         </div>
         ${navList.map(n => `<a href="#/${n.key}" class="${n.key === activeKey ? "active" : ""}"><span class="nav-ico">${n.icon}</span><span class="nav-label">${n.label}</span></a>`).join("")}
         <div style="margin-top:auto;padding:12px;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border-subtle);">
-          <div class="flex gap-1" style="align-items:center;margin-bottom:6px;">
-            ${avatarKecil(profil, 28)}
-            <div>
-              <div style="font-weight:700;color:var(--text-main);">${profil ? profil.nama : ""}</div>
-              <div style="font-size:11px;">${labelPeran(profil ? profil.peran : "")}${profil && profil.mapel ? " &middot; " + profil.mapel : ""}</div>
+          <a href="#/profil" class="user-chip user-chip-samping" title="Akun Saya">
+            ${logoYayasanHtml(28)}
+            <div style="min-width:0;flex:1;">
+              <div class="user-chip-nama" style="color:var(--text-main);">${esc(profil ? profil.nama : "")}</div>
+              <div style="font-size:11px;">${labelPeran(profil ? profil.peran : "")}${profil && profil.mapel ? " &middot; " + esc(profil.mapel) : ""}</div>
             </div>
-          </div>
+            ${avatarKecil(profil, 30)}
+          </a>
           <button class="btn btn-secondary btn-sm mt-1" style="width:100%;" onclick="logoutSekarang()">Keluar</button>
         </div>
       </nav>
       <div style="flex:1;">
         <header class="app-header">
-          <a href="#/profil" title="Akun Saya" style="display:flex;">${avatarKecil(profil, 30)}</a>
+          <a href="#/profil" class="user-chip" title="Akun Saya">${logoYayasanHtml(30)}<span class="user-chip-nama">${esc(profil ? profil.nama : "")}</span>${avatarKecil(profil, 30)}</a>
           <div class="title">${judulHalaman(activeKey)}</div>
           <div class="spacer"></div>
           ${profil && profil.peran === "wali_santri" ? `<button class="btn-icon" style="position:relative;margin-right:6px;" onclick="Router.go('notifikasi')" title="Notifikasi">🔔<span id="notif-badge" class="notif-badge" style="display:${NotifState.belum > 0 ? "flex" : "none"};">${NotifState.belum > 9 ? "9+" : NotifState.belum}</span></button>` : ""}
@@ -106,7 +117,7 @@ function judulHalaman(key) {
   const map = {
     dashboard: "Beranda", presensi: "Presensi", hafalan: "Hafalan Al-Qur'an",
     santri: "Data Santri", master: "Data Master", prestasi: "Prestasi Santri",
-    laporan: "Laporan", akun: "Kelola Akun", jurnal: "Jurnal Mengajar", jam: "Pengaturan Akademik", menu: "Semua Menu", nilai: "Nilai", raport: "Raport", pelanggaran: "Pelanggaran Santri", jumatamal: "Laporan Jumat Amal", pengumuman: "Pengumuman", kalender: "Kalender Pendidikan", anaksaya: "Anak Saya", notifikasi: "Notifikasi", harian: "Input Harian Cepat", kartu: "Kartu Tanda Santri", profil: "Akun Saya", isiraport: "Isi Raport"
+    laporan: "Laporan", akun: "Kelola Akun", jurnal: "Jurnal Mengajar", jam: "Pengaturan Akademik", menu: "Semua Menu", nilai: "Nilai", raport: "Raport", pelanggaran: "Pelanggaran Santri", jumatamal: "Laporan Jumat Amal", pengumuman: "Pengumuman", kalender: "Kalender Pendidikan", anaksaya: "Anak Saya", notifikasi: "Notifikasi", harian: "Input Harian Cepat", kartu: "Kartu Tanda Santri", profil: "Akun Saya", isiraport: "Isi Raport", scan: "Scan Kehadiran", kehadiranpegawai: "Kehadiran Guru & Warga", dokumen: "Dokumen Raport Terbit", profilyayasan: "Profil Yayasan & Lembaga", kartupegawai: "Kartu Guru & Warga"
   };
   return map[key] || "SIM Santri";
 }
@@ -800,6 +811,7 @@ const MASTER_TABS = [
   { key: "mapel", label: "Mata Pelajaran", fields: [{ id: "nama_mapel", label: "Nama Mata Pelajaran" }, { id: "id_lembaga", label: "Untuk lembaga", ref: "lembaga", kosong: "Umum (semua lembaga)" }] },
   { key: "jenis_ujian", label: "Jenis Ujian", fields: [{ id: "nama", label: "Nama Ujian (mis. PTS Ganjil)" }, { id: "kategori", label: "Masuk ke komponen nilai", options: "dinamis_kategori" }, { id: "semester", label: "Semester", options: ["Ganjil", "Genap"] }] },
   { key: "jenis_pelanggaran", label: "Jenis Pelanggaran", fields: [{ id: "nama", label: "Nama Pelanggaran" }] },
+  { key: "warga", label: "Warga Sekolah", info: "Warga sekolah selain guru dan santri (mis. satpam, tata usaha) agar kehadirannya dapat dipindai. Cetak kartu barcode-nya di menu Kartu Guru/Warga.", fields: [{ id: "nama", label: "Nama" }, { id: "jabatan", label: "Jabatan (mis. Satpam, Tata Usaha)", opsional: true }] },
   { key: "wali", label: "Wali Santri", fields: [{ id: "nama_wali", label: "Nama Wali" }, { id: "hubungan", label: "Hubungan" }, { id: "kontak", label: "No. WhatsApp" }] }
 ];
 
@@ -1205,6 +1217,7 @@ Router.add("akun", async (root, params) => {
               <td style="white-space:nowrap;">
                 <button class="btn btn-secondary btn-sm" onclick="Router.go('akun',{edit:'${a.id}'})">Edit</button>
                 <button class="btn btn-secondary btn-sm" onclick='resetSandiCepat("${a.id}")'>Reset Sandi</button>
+                ${a.peran !== "wali_santri" ? `<button class="btn btn-secondary btn-sm" onclick='ttdAkun("${a.id}")'>TTD</button>` : ""}
                 <button class="btn btn-secondary btn-sm" onclick='toggleAkun("${a.id}")'>${a.status === "aktif" ? "Nonaktifkan" : "Aktifkan"}</button>
               </td>
             </tr>`).join("")}

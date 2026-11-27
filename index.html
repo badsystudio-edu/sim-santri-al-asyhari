@@ -7,7 +7,7 @@
   <link rel="icon" href="assets/logo.png">
   <link rel="stylesheet" href="css/style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" rel="stylesheet">
 </head>
@@ -22,12 +22,14 @@
   <script src="js/cache.js"></script>
   <script src="js/quran-data.js"></script>
   <script src="js/foto.js"></script>
+  <script src="js/qr.js"></script>
   <script src="js/router.js"></script>
   <script src="js/pages.js"></script>
   <script src="js/pages2.js"></script>
   <script src="js/pages3.js"></script>
   <script>
     if (Auth.isLoggedIn() && Auth.peran() === "wali_santri") NotifState.mulai(); // pantau perkembangan anak
+    muatLogoYayasan(); // logo yayasan di samping nama pengguna
     muatLatarAplikasi(); // latar belakang foto dari admin (jika ada)
     Router.init();
   </script>

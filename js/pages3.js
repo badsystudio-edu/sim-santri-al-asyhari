@@ -192,7 +192,7 @@ function kartuSantriHtml(s, fotoUrl, nama) {
         <div class="kts-garis"></div>
       </div>
       <div class="kts kts-belakang">
-        <div class="kts-qr" data-qr="${esc(s.nis)}"></div>
+        <div class="kts-qr" data-qr="S:${esc(s.nis)}"></div>
         <div class="kts-ket">
           <div class="kts-nis">${esc(s.nis)}</div>
           <div>Kelompok PTQ: <b>${esc(nama.kelompok || "-")}</b></div>
@@ -209,10 +209,7 @@ function kartuSantriHtml(s, fotoUrl, nama) {
 function pasangQR(wadah) {
   wadah.querySelectorAll(".kts-qr[data-qr]").forEach(el => {
     const teks = el.dataset.qr;
-    try {
-      if (typeof QRCode !== "undefined") new QRCode(el, { text: teks, width: 96, height: 96, correctLevel: QRCode.CorrectLevel.M });
-      else el.textContent = teks;
-    } catch (e) { el.textContent = teks; }
+    try { el.innerHTML = qrSvg(teks, 96); } catch (e) { el.textContent = teks; }
   });
 }
 
@@ -312,6 +309,8 @@ Router.add("profil", async (root) => {
       </form>
       <div class="text-muted text-sm mt-2">Sandi tidak bisa dilihat siapa pun, termasuk admin. Jika lupa sandi, minta admin pesantren melakukan <b>Reset Sandi</b>, lalu ganti lagi di sini. Hindari memakai NIS, tanggal lahir, atau username sebagai sandi.</div>
     </div>`;
+  main.innerHTML += `<div id="profil-media"></div>`;
+  renderMediaProfil(document.getElementById("profil-media"), p);
   document.getElementById("sd-lihat").addEventListener("change", (e) => {
     const tipe = e.target.checked ? "text" : "password";
     ["sd-lama", "sd-baru", "sd-ulang"].forEach(id => { document.getElementById(id).type = tipe; });
@@ -892,10 +891,9 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
         <div class="field"><label>Tanggal cetak raport</label><select id="jr-tgl-mode"><option value="otomatis" ${d.tanggal_cetak_mode !== "tetap" ? "selected" : ""}>Otomatis (hari saat dicetak)</option><option value="tetap" ${d.tanggal_cetak_mode === "tetap" ? "selected" : ""}>Tetap (tanggal pembagian raport)</option></select></div>
         <div class="field"><label>Tanggal tetap</label><input type="date" id="jr-tgl" value="${v("tanggal_cetak")}"></div>
       </div>
-      <h4 class="jr-sub">Tulisan jabatan di tanda tangan (kiri → kanan)</h4>
-      ${teks("jr-jab-pengasuh", "1. Jabatan pertama", v("jabatan_pengasuh"), "Pengasuh Pondok Pesantren")}
-      ${teks("jr-jab-kepsek", "2. Jabatan kedua", v("jabatan_kepsek"), "Kepala Sekolah / Kepala TPQ")}
-      ${teks("jr-jab-wali", "3. Jabatan ketiga", v("jabatan_wali"), "Wali Murid")}
+      <h4 class="jr-sub">Tanda tangan (urutan kiri → kanan)</h4>
+      <div class="text-muted text-sm mb-1">Atur siapa yang menandatangani, urutannya, tulisan jabatannya, dan bentuk tanda tangan: <b>Kosong</b> (tanda tangan basah), <b>Gambar</b> (gambar tanda tangan akun yang diunggah), <b>Barcode</b> (bila dipindai menampilkan dokumen sah), atau <b>Gambar + Barcode</b>. Wali murid selalu tanda tangan basah. Gambar tanda tangan diunggah di <b>Akun Saya</b> (oleh orangnya) atau <b>Kelola Akun → TTD</b> (oleh admin).</div>
+      <div id="jr-ttd"></div>
       <h4 class="jr-sub">Nama penandatangan khusus raport ini</h4>
       <div class="text-muted text-sm mb-1">Nama otomatis diambil dari akun (pengasuh: Pengaturan Raport; kepala: Data Master &rarr; Lembaga; wali kelas: penugasan akun; wali murid: data wali santri). Isi di bawah hanya bila ingin menggantinya khusus untuk raport ini.</div>
       ${teks("jr-nama-pengasuh", "Nama Pengasuh (manual)", v("nama_pengasuh"), "")}
@@ -960,6 +958,43 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
   el("jr-skala-tambah").addEventListener("click", () => { skala.push({ min: 0, label: "", ket: "" }); gambarSkala(); });
   el("jr-skala-bawaan").addEventListener("click", () => { skala = SKALA_BAWAAN.map(x => Object.assign({}, x)); gambarSkala(); });
   el("jr-skala-arab").addEventListener("click", () => { skala = SKALA_ARAB.map(x => Object.assign({}, x)); gambarSkala(); });
+
+  // ---- editor penandatangan: tampil/sembunyi, urutan, jabatan, bentuk tanda tangan
+  const NAMA_PERAN = { pengasuh: "Pengasuh", kepala: "Kepala sekolah / TPQ", wali_kelas: "Wali kelas", wali_murid: "Wali murid" };
+  const JABATAN_BAWAAN = { pengasuh: "Pengasuh Pondok Pesantren", kepala: "Kepala Sekolah / Kepala TPQ", wali_kelas: "Wali Kelas / Wali Kelompok", wali_murid: "Wali Murid" };
+  const MODE_OPSI = [["kosong", "Kosong (tanda tangan basah)"], ["gambar", "Gambar tanda tangan"], ["qr", "Barcode verifikasi"], ["gambar_qr", "Gambar + barcode"]];
+  let ttd = (() => {
+    const t = bacaJsonFE(d.penandatangan, []);
+    const lama = { pengasuh: d.jabatan_pengasuh, kepala: d.jabatan_kepsek, wali_murid: d.jabatan_wali };
+    const dasar = Array.isArray(t) && t.length ? t.map(x => Object.assign({}, x)) : [{ peran: "pengasuh", tampil: true, mode: "kosong" }, { peran: "kepala", tampil: true, mode: "kosong" }, { peran: "wali_kelas", tampil: false, mode: "kosong" }, { peran: "wali_murid", tampil: true, mode: "kosong" }];
+    dasar.forEach(x => { if (!x.label) x.label = lama[x.peran] || ""; });
+    return dasar;
+  })();
+  const gambarTtd = () => {
+    el("jr-ttd").innerHTML = ttd.map((x, i) => `
+      <div class="ttd-baris">
+        <b style="min-width:120px;">${esc(NAMA_PERAN[x.peran])}</b>
+        <label class="ir-cek"><input type="checkbox" data-i="${i}" data-f="tampil" ${x.tampil ? "checked" : ""}> tampil</label>
+        <input type="text" data-i="${i}" data-f="label" value="${esc(x.label || "")}" maxlength="80" placeholder="${esc(JABATAN_BAWAAN[x.peran])}">
+        ${x.peran === "wali_murid" ? `<span class="text-muted text-sm">tanda tangan basah</span>` : `<select data-i="${i}" data-f="mode">${MODE_OPSI.map(([k, l]) => `<option value="${k}" ${x.mode === k ? "selected" : ""}>${l}</option>`).join("")}</select>`}
+        <button type="button" class="btn btn-secondary btn-sm" data-aksi="naik" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Geser ke kiri">◀</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-aksi="turun" data-i="${i}" ${i === ttd.length - 1 ? "disabled" : ""} aria-label="Geser ke kanan">▶</button>
+      </div>`).join("");
+  };
+  gambarTtd();
+  const ubahTtd = (e) => {
+    const t = e.target; if (!t || !t.dataset || t.dataset.f === undefined) return;
+    const x = ttd[Number(t.dataset.i)]; if (!x) return;
+    x[t.dataset.f] = t.dataset.f === "tampil" ? !!t.checked : t.value;
+  };
+  el("jr-ttd").addEventListener("input", ubahTtd);
+  el("jr-ttd").addEventListener("change", ubahTtd);
+  el("jr-ttd").addEventListener("click", (e) => {
+    const t = e.target && e.target.closest ? e.target.closest("[data-aksi]") : null; if (!t) return;
+    const i = Number(t.dataset.i), j = t.dataset.aksi === "naik" ? i - 1 : i + 1;
+    if (j < 0 || j >= ttd.length) return;
+    const tmp = ttd[i]; ttd[i] = ttd[j]; ttd[j] = tmp; gambarTtd();
+  });
 
   // ---- editor bagian tambahan (bagian > sub > uraian)
   const gambarPohon = () => {
@@ -1038,7 +1073,7 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
     const data = {
       id: jr ? jr.id : undefined, nama: el("jr-nama").value, id_lembaga: el("jr-lembaga").value, sumber: el("jr-sumber").value, judul: el("jr-judul").value,
       tanggal_cetak_mode: el("jr-tgl-mode").value, tanggal_cetak: el("jr-tgl").value,
-      jabatan_pengasuh: el("jr-jab-pengasuh").value, jabatan_kepsek: el("jr-jab-kepsek").value, jabatan_wali: el("jr-jab-wali").value,
+      penandatangan: ttd.map(x => ({ peran: x.peran, tampil: x.tampil, label: x.label || "", mode: x.mode || "kosong" })),
       nama_pengasuh: el("jr-nama-pengasuh").value, nama_kepsek: el("jr-nama-kepsek").value, nip_kepsek: el("jr-nip-kepsek").value,
       peringkat_kelas: el("jr-p-kelas").checked ? "ya" : "tidak", peringkat_paralel: el("jr-p-paralel").checked ? "ya" : "tidak",
       peringkat_kelas_maks: el("jr-maks-kelas").value, peringkat_paralel_maks: el("jr-maks-paralel").value,
@@ -1162,3 +1197,353 @@ Router.add("isiraport", async (root) => {
   } catch (err) { tampilkanGalat(main, err); }
 });
 
+
+
+// ======================= LOGO YAYASAN (di samping nama pengguna) =======================
+
+function terapkanLogo(url) {
+  window.__logoYayasan = url || "";
+  document.querySelectorAll("img.logo-yys").forEach(i => { i.src = url || "assets/logo.png"; });
+}
+
+async function muatLogoYayasan() {
+  try {
+    let simpanan = null;
+    try { simpanan = JSON.parse(localStorage.getItem("simsantri_logo") || "null"); } catch (e) { simpanan = null; }
+    if (simpanan && simpanan.data_url) terapkanLogo(simpanan.data_url);
+    const d = await Api.call("publik.logo", { versi: simpanan ? simpanan.versi : "" });
+    if (d.versi === "0") { localStorage.removeItem("simsantri_logo"); terapkanLogo(""); }
+    else if (d.data_url) { try { localStorage.setItem("simsantri_logo", JSON.stringify({ versi: d.versi, data_url: d.data_url })); } catch (e) { /* penyimpanan penuh */ } terapkanLogo(d.data_url); }
+    const p = await Api.call("publik.profil", {});
+    window.__namaYayasan = p.nama || "";
+  } catch (e) { /* tambahan: jangan ganggu aplikasi */ }
+}
+
+// ======================= SCAN KEHADIRAN (kamera, pemindai USB, atau ketik kode) =======================
+
+Router.add("scan", async (root) => {
+  root.innerHTML = Shell("scan", `<div class="loading">Memuat...</div>`);
+  const main = document.querySelector("main.content");
+  const el = (id) => document.getElementById(id);
+  main.innerHTML = `
+    <div class="card">
+      <h3>Scan Kehadiran</h3>
+      <div class="text-muted text-sm mb-1">Pindai barcode pada kartu <b>santri</b>, <b>guru</b>, atau <b>warga sekolah</b>. Dapat memakai kamera HP/laptop, pemindai barcode USB (otomatis mengetik kode lalu Enter), atau mengetik kode.</div>
+      <div class="field"><label>Untuk santri, catat kehadiran di</label><select id="sc-konteks"><option value="sekolah">Sekolah (pagi)</option><option value="halaqah">Halaqah / TPQ</option></select></div>
+      <div class="flex gap-1 mb-1"><button class="btn btn-primary btn-block" id="sc-mulai">📷 Mulai Kamera</button><button class="btn btn-secondary btn-block" id="sc-henti" style="display:none;">Hentikan Kamera</button></div>
+      <video id="sc-video" class="sc-video" playsinline muted style="display:none;"></video>
+      <canvas id="sc-kanvas" style="display:none;"></canvas>
+      <div class="field mt-1"><label>Kode (pemindai USB / ketik manual)</label><input type="text" id="sc-kode" autocomplete="off" placeholder="mis. S:2024001 — tekan Enter" inputmode="text"></div>
+      <div id="sc-hasil"></div>
+    </div>
+    <div class="card"><h3>Hari ini <span id="sc-ringkas" class="text-muted text-sm"></span></h3><div id="sc-daftar"><div class="loading">Memuat...</div></div></div>`;
+
+  let terakhir = { kode: "", waktu: 0 };
+  async function muatDaftar() {
+    try {
+      const d = await Api.call("scan.hariIni", {});
+      el("sc-ringkas").textContent = `· santri ${d.ringkasan.santri} · guru ${d.ringkasan.guru} · warga ${d.ringkasan.warga}`;
+      el("sc-daftar").innerHTML = d.items.length === 0 ? `<div class="empty-state">Belum ada yang dipindai hari ini.</div>` : `<div class="table-wrap"><table class="data-table"><tr><th>Waktu</th><th>Nama</th><th>Jenis</th><th>Petugas</th></tr>
+        ${d.items.map(i => `<tr><td>${esc(String(i.waktu).slice(11, 16))}</td><td>${esc(i.nama)}</td><td>${esc(i.tipe)}${i.konteks === "halaqah" ? " (halaqah)" : ""}</td><td>${esc(i.petugas)}</td></tr>`).join("")}</table></div>`;
+    } catch (err) { tampilkanGalat(el("sc-daftar"), err); }
+  }
+  async function catat(kode) {
+    kode = String(kode || "").trim();
+    if (!kode) return;
+    const skrg = Date.now();
+    if (kode === terakhir.kode && skrg - terakhir.waktu < 3500) return; // cegah pemindaian ganda beruntun
+    terakhir = { kode, waktu: skrg };
+    try {
+      const h = await Api.call("scan.catat", { kode, konteks: el("sc-konteks").value });
+      const kelas = h.hasil === "tercatat" ? "sc-ok" : (h.hasil === "diperbarui" ? "sc-update" : "sc-sudah");
+      const teks = h.hasil === "tercatat" ? "✔ Hadir tercatat" : (h.hasil === "diperbarui" ? "✔ Diperbarui menjadi Hadir" : "ℹ Sudah tercatat hari ini");
+      el("sc-hasil").innerHTML = `<div class="sc-hasil ${kelas}">${teks}<b>${esc(h.nama)}</b>${esc(h.info)} · ${esc(String(h.waktu).slice(11, 16))}</div>`;
+      muatDaftar();
+    } catch (err) { el("sc-hasil").innerHTML = `<div class="sc-hasil sc-gagal">✖ ${esc(err.message)}</div>`; }
+  }
+  el("sc-kode").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); const k = el("sc-kode").value; el("sc-kode").value = ""; catat(k); }
+  });
+
+  // kamera: BarcodeDetector bila ada, jika tidak jsQR
+  let aliran = null, putaran = null;
+  function henti() {
+    if (putaran) { clearInterval(putaran); putaran = null; }
+    if (aliran) { aliran.getTracks().forEach(t => t.stop()); aliran = null; }
+    if (el("sc-video")) { el("sc-video").style.display = "none"; el("sc-henti").style.display = "none"; el("sc-mulai").style.display = "block"; }
+  }
+  el("sc-henti").addEventListener("click", henti);
+  el("sc-mulai").addEventListener("click", async () => {
+    try {
+      aliran = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const v = el("sc-video"); v.srcObject = aliran; await v.play();
+      v.style.display = "block"; el("sc-henti").style.display = "block"; el("sc-mulai").style.display = "none";
+      const detektor = ("BarcodeDetector" in window) ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
+      const kanvas = el("sc-kanvas"), ctx = kanvas.getContext ? kanvas.getContext("2d", { willReadFrequently: true }) : null;
+      putaran = setInterval(async () => {
+        try {
+          if (!v.videoWidth) return;
+          if (detektor) { const hasil = await detektor.detect(v); if (hasil.length) catat(hasil[0].rawValue); }
+          else if (typeof jsQR === "function" && ctx) {
+            kanvas.width = v.videoWidth; kanvas.height = v.videoHeight; ctx.drawImage(v, 0, 0);
+            const gambar = ctx.getImageData(0, 0, kanvas.width, kanvas.height), q = jsQR(gambar.data, gambar.width, gambar.height);
+            if (q && q.data) catat(q.data);
+          }
+        } catch (e) { /* abaikan satu bingkai */ }
+      }, 350);
+    } catch (err) {
+      el("sc-hasil").innerHTML = `<div class="sc-hasil sc-gagal">Kamera tidak dapat dibuka (${esc(err.message || "izin ditolak")}). Gunakan pemindai USB atau ketik kode.</div>`;
+    }
+  });
+  window.addEventListener("hashchange", henti, { once: true });
+  muatDaftar();
+});
+
+// ======================= KARTU GURU & WARGA =======================
+
+function kartuPegawaiHtml(p) {
+  const info = infoLembaga();
+  return `
+    <div class="kts-pasang">
+      <div class="kts kts-depan kts-pegawai">
+        <div class="kts-kepala">
+          <img class="kts-logo" src="${esc(window.__logoYayasan || "assets/logo.png")}" alt="">
+          <div><div class="kts-judul">${p.tipe === "guru" ? "KARTU PEGAWAI" : "KARTU WARGA SEKOLAH"}</div><div class="kts-lembaga">${esc(info.lembaga)}</div></div>
+        </div>
+        <div class="kts-badan">
+          <div class="kts-qr" data-qr="${esc(p.kode)}"></div>
+          <div class="kts-data">
+            <div class="kts-nama">${esc(p.nama)}</div>
+            <div class="kts-baris"><span>Jabatan</span><em>${esc(p.jabatan)}</em></div>
+            ${p.nip ? `<div class="kts-baris"><span>NIP</span><em>${esc(p.nip)}</em></div>` : ""}
+            <div class="kts-baris"><span>Kode</span><em>${esc(p.kode)}</em></div>
+          </div>
+        </div>
+        <div class="kts-garis"></div>
+      </div>
+    </div>`;
+}
+
+Router.add("kartupegawai", async (root) => {
+  root.innerHTML = Shell("kartupegawai", `<div class="loading">Memuat...</div>`);
+  const main = document.querySelector("main.content");
+  try {
+    const d = await Api.call("pegawai.daftar", {});
+    const kartu = d.items.map(kartuPegawaiHtml).join("");
+    main.innerHTML = `
+      <div class="card"><h3>Kartu Guru &amp; Warga Sekolah</h3>
+        <div class="text-muted text-sm mb-1">Kartu berisi barcode untuk scan kehadiran. Warga sekolah selain guru ditambahkan di <b>Data Master &rarr; Warga Sekolah</b>. Di jendela cetak, aktifkan "Grafik latar belakang" bila warna tidak muncul.</div>
+        <button class="btn btn-primary btn-block" id="kp-cetak" ${d.items.length ? "" : "disabled"}>Cetak Semua Kartu (${d.items.length})</button></div>
+      ${d.items.length === 0 ? `<div class="empty-state">Belum ada guru/warga.</div>` : `<div class="kts-daftar">${kartu}</div>`}`;
+    pasangQR(main);
+    const tombol = document.getElementById("kp-cetak");
+    if (tombol) tombol.addEventListener("click", () => cetakKartuHtml(`<div class="kts-cetak-grid">${kartu}</div>`));
+  } catch (err) { tampilkanGalat(main, err); }
+});
+
+// ======================= REKAP KEHADIRAN GURU & WARGA =======================
+
+Router.add("kehadiranpegawai", async (root) => {
+  root.innerHTML = Shell("kehadiranpegawai", `<div class="loading">Memuat...</div>`);
+  const main = document.querySelector("main.content");
+  main.innerHTML = `<div class="card"><h3>Kehadiran Guru &amp; Warga</h3><div class="field"><label>Bulan</label><input type="month" id="kg-bulan" value="${bulanIniStr()}"></div><div id="kg-isi"></div></div>`;
+  async function muat() {
+    const wadah = document.getElementById("kg-isi");
+    wadah.innerHTML = `<div class="loading">Memuat...</div>`;
+    try {
+      const d = await Api.call("pegawai.rekap", { bulan: document.getElementById("kg-bulan").value });
+      wadah.innerHTML = `<div class="table-wrap"><table class="data-table"><tr><th>Nama</th><th>Jabatan</th><th>Hari Hadir</th><th>Scan Terakhir</th></tr>
+        ${d.items.map(i => `<tr><td>${esc(i.nama)}</td><td>${esc(i.jabatan)}</td><td><b>${i.hari_hadir}</b></td><td>${i.terakhir ? esc(String(i.terakhir).slice(0, 16)) : "-"}</td></tr>`).join("")}</table></div>
+        <div class="text-muted text-sm mt-1">Dihitung dari hari-hari yang tercatat lewat scan barcode pada bulan tersebut.</div>`;
+    } catch (err) { tampilkanGalat(wadah, err); }
+  }
+  document.getElementById("kg-bulan").addEventListener("change", muat);
+  muat();
+});
+
+// ======================= VERIFIKASI KEABSAHAN DOKUMEN (publik: dibuka dari barcode) =======================
+
+Router.add("verifikasi", async (root, params) => {
+  root.innerHTML = `<div class="verif-wrap"><div class="loading">Memeriksa keabsahan dokumen...</div></div>`;
+  const wadah = root.querySelector ? root.querySelector(".verif-wrap") : root;
+  try {
+    const d = await Api.call("verifikasi.cek", { kode: params.k || "", peran: params.p || "" });
+    const nama = window.__namaYayasan || infoLembaga().lembaga;
+    const kepala = `<div class="verif-kepala"><img class="logo-yys" src="${esc(window.__logoYayasan || "assets/logo.png")}" alt="" style="width:46px;height:46px;"><div><b>${esc(nama)}</b><div class="text-muted text-sm">Verifikasi Keabsahan Dokumen</div></div></div>`;
+    let status;
+    if (d.status === "sah") status = `<div class="verif-status verif-sah"><h2>✔ DOKUMEN SAH</h2>Dokumen ini diterbitkan oleh sistem pada <b>${esc(d.tanggal_terbit)}</b>${d.diterbitkan_oleh ? " oleh " + esc(d.diterbitkan_oleh) : ""}. Kode: <b>${esc(d.kode)}</b>.</div>`;
+    else if (d.status === "digantikan") status = `<div class="verif-status verif-lama"><h2>⚠ VERSI LAMA</h2>Dokumen ini pernah diterbitkan (${esc(d.tanggal_terbit)}) tetapi <b>telah digantikan versi yang lebih baru</b> karena ada perubahan isi.${d.kode_terbaru ? ` <a href="#/verifikasi?k=${esc(d.kode_terbaru)}"><b>Lihat versi terbaru</b></a>.` : ""}</div>`;
+    else if (d.status === "dibatalkan") status = `<div class="verif-status verif-batal"><h2>✖ DOKUMEN DIBATALKAN</h2>Dokumen dengan kode <b>${esc(d.kode)}</b> telah dibatalkan oleh pihak lembaga dan <b>tidak sah</b>.</div>`;
+    else { wadah.innerHTML = kepala + `<div class="verif-status verif-batal"><h2>✖ TIDAK DITEMUKAN</h2>Kode dokumen tidak terdaftar. Dokumen ini <b>tidak dapat diverifikasi</b>.</div><a class="btn btn-secondary" href="#/login">Ke halaman masuk</a>`; return; }
+    const pindai = d.peran_dipindai ? `<div class="card"><h3>Barcode yang dipindai</h3><b>${esc(d.peran_dipindai.jabatan)}</b> — ${esc(d.peran_dipindai.nama || "-")}${d.peran_dipindai.nip ? `<div class="text-muted text-sm">NIP/NIY ${esc(d.peran_dipindai.nip)}</div>` : ""}<div class="text-sm mt-1">Barcode ini mengesahkan dokumen di bawah ini.</div></div>` : "";
+    const ttd = `<div class="card"><h3>Penandatangan</h3>${d.penandatangan.map(p => `<div class="text-sm mb-1"><b>${esc(p.jabatan)}</b> — ${esc(p.nama || "-")}${p.nip ? " (NIP/NIY " + esc(p.nip) + ")" : ""} <span class="chip chip-nonaktif">${p.mode === "kosong" ? "tanda tangan basah" : (p.mode === "gambar" ? "gambar tanda tangan" : (p.mode === "qr" ? "barcode" : "gambar + barcode"))}</span></div>`).join("")}</div>`;
+    wadah.innerHTML = kepala + status + pindai + (d.dokumen ? hasilRaportHtml(d.dokumen) : "") + ttd + `<div class="text-muted text-sm mt-2" style="text-align:center;">Halaman ini menampilkan isi dokumen yang tersimpan pada saat diterbitkan.</div>`;
+  } catch (err) { wadah.innerHTML = `<div class="verif-status verif-batal"><h2>✖ Gagal memeriksa</h2>${esc(err.message)}</div>`; }
+});
+
+// ======================= DOKUMEN TERBIT (admin/pimpinan) =======================
+
+Router.add("dokumen", async (root) => {
+  root.innerHTML = Shell("dokumen", `<div class="loading">Memuat...</div>`);
+  const main = document.querySelector("main.content");
+  const isAdmin = Auth.boleh("admin");
+  async function muat() {
+    try {
+      const d = await Api.call("dokumen.list", {});
+      main.innerHTML = `<div class="card"><h3>Dokumen Raport Terbit</h3>
+        <div class="text-muted text-sm mb-1">Daftar raport yang dicetak dengan barcode verifikasi. Dokumen yang <b>dibatalkan</b> akan dinyatakan tidak sah saat barcode-nya dipindai. Dokumen lama otomatis berstatus "digantikan" bila isi raport berubah setelah dicetak.</div>
+        ${d.items.length === 0 ? `<div class="empty-state">Belum ada dokumen terbit. Aktifkan mode Barcode pada tanda tangan di Jenis Raport.</div>` : `<div class="table-wrap"><table class="data-table">
+          <tr><th>Kode</th><th>Santri</th><th>Raport</th><th>Terbit</th><th>Status</th><th></th></tr>
+          ${d.items.map(i => `<tr><td><b>${esc(i.kode)}</b></td><td>${esc(i.santri)}</td><td>${esc(i.jenis_raport)}<div class="text-muted text-sm">${esc(i.semester)} ${esc(i.tahun_ajaran)}</div></td><td style="white-space:nowrap;">${esc(String(i.tanggal_terbit).slice(0, 16))}</td>
+            <td><span class="chip ${i.status === "sah" ? "chip-hadir" : (i.status === "digantikan" ? "chip-izin" : "chip-alpa")}">${esc(i.status)}</span></td>
+            <td style="white-space:nowrap;"><a class="btn btn-secondary btn-sm" href="#/verifikasi?k=${esc(i.kode)}" target="_blank">Lihat</a>${isAdmin && i.status !== "digantikan" ? ` <button class="btn btn-${i.status === "sah" ? "danger" : "secondary"} btn-sm" data-id="${esc(i.id)}" data-aktif="${i.status === "sah" ? "0" : "1"}">${i.status === "sah" ? "Batalkan" : "Aktifkan"}</button>` : ""}</td></tr>`).join("")}</table></div>`}</div>`;
+      main.querySelectorAll("button[data-id]").forEach(b => b.addEventListener("click", async () => {
+        if (b.dataset.aktif === "0" && !confirm("Batalkan dokumen ini? Barcode-nya akan dinyatakan tidak sah.")) return;
+        try { await Api.call("dokumen.batal", { id: b.dataset.id, aktifkan: b.dataset.aktif === "1" }); muat(); } catch (err) { alert(err.message); }
+      }));
+    } catch (err) { tampilkanGalat(main, err); }
+  }
+  muat();
+});
+
+// ======================= PROFIL YAYASAN & LEMBAGA =======================
+
+const YYS_DEF = [["nama", "Nama Yayasan"], ["ketua", "Ketua / Pengasuh Yayasan"], ["alamat", "Alamat (jalan, nomor)", "penuh"], ["kelurahan", "Kelurahan / Desa"], ["kecamatan", "Kecamatan"], ["kab_kota", "Kabupaten / Kota"], ["provinsi", "Provinsi"], ["kode_pos", "Kode Pos"],
+  ["telepon", "Telepon"], ["email", "Email", "email"], ["website", "Website"], ["tahun_berdiri", "Tahun Berdiri"], ["no_akta", "No. Akta Pendirian"], ["tgl_akta", "Tanggal Akta", "date"], ["notaris", "Notaris"], ["no_sk", "No. SK Kemenkumham"], ["npwp", "NPWP"],
+  ["visi", "Visi", "area"], ["misi", "Misi", "area"]];
+const LEM_DEF = [["npsn", "NPSN / NSM"], ["akreditasi", "Akreditasi"], ["alamat", "Alamat (jalan, nomor)", "penuh"], ["kelurahan", "Kelurahan / Desa"], ["kecamatan", "Kecamatan"], ["kab_kota", "Kabupaten / Kota"], ["provinsi", "Provinsi"], ["kode_pos", "Kode Pos"],
+  ["telepon", "Telepon"], ["email", "Email", "email"], ["website", "Website"], ["no_izin", "No. Izin Operasional"], ["tahun_berdiri", "Tahun Berdiri"], ["visi", "Visi", "area"], ["misi", "Misi", "area"]];
+
+function isianProfil(def, data, awalan, boleh) {
+  return `<div class="profil-form">${def.map(([id, label, jenis]) => {
+    const nilai = esc(data[id] || "");
+    const kontrol = jenis === "area" ? `<textarea id="${awalan}${id}" rows="3" maxlength="2000" ${boleh ? "" : "disabled"}>${nilai}</textarea>`
+      : `<input type="${jenis === "date" ? "date" : (jenis === "email" ? "email" : "text")}" id="${awalan}${id}" value="${nilai}" maxlength="200" ${boleh ? "" : "disabled"}>`;
+    return `<div class="field ${jenis === "penuh" || jenis === "area" ? "penuh" : ""}"><label>${esc(label)}</label>${kontrol}</div>`;
+  }).join("")}</div>`;
+}
+function ambilIsianProfil(def, awalan) { const h = {}; def.forEach(([id]) => { h[id] = document.getElementById(awalan + id).value; }); return h; }
+
+Router.add("profilyayasan", async (root) => {
+  root.innerHTML = Shell("profilyayasan", `<div class="loading">Memuat...</div>`);
+  const main = document.querySelector("main.content");
+  const isAdmin = Auth.boleh("admin");
+  const el = (id) => document.getElementById(id);
+  try {
+    const [yys, lemRes] = await Promise.all([Api.call("yayasan.get", {}), Api.call("master.list", { entity: "lembaga" })]);
+    const lembaga = lemRes.items || [];
+    const logo = (await Api.call("publik.logo", { versi: "" })).data_url || "";
+    main.innerHTML = `
+      <div class="card"><h3>Profil Yayasan</h3>
+        <div class="flex gap-2" style="align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+          <img class="logo-yys" src="${esc(logo || "assets/logo.png")}" alt="Logo yayasan" style="width:84px;height:84px;">
+          ${isAdmin ? `<div style="flex:1;min-width:200px;"><input type="file" id="yy-logo" accept="image/*"><div class="flex gap-1 mt-1"><button class="btn btn-secondary btn-sm" id="yy-logo-simpan">Simpan Logo</button>${logo ? `<button class="btn btn-danger btn-sm" id="yy-logo-hapus">Hapus Logo</button>` : ""}</div><div class="text-muted text-sm mt-1">Logo tampil di sebelah kiri nama pengguna di seluruh aplikasi.</div><div id="yy-logo-pesan"></div></div>` : ""}
+        </div>
+        ${isianProfil(YYS_DEF, yys, "yy-", isAdmin)}
+        ${isAdmin ? `<button class="btn btn-primary btn-block mt-1" id="yy-simpan">Simpan Profil Yayasan</button>` : ""}<div id="yy-pesan" class="mt-1"></div></div>
+      ${lembaga.map(l => `<div class="card"><h3>${esc(l.nama)} <span class="chip chip-nonaktif">${l.jenis === "tpq" ? "TPQ" : "Sekolah"}</span></h3>
+        <div class="text-sm">${esc([l.npsn ? "NPSN " + l.npsn : "", l.akreditasi ? "Akreditasi " + l.akreditasi : "", l.alamat, l.kab_kota].filter(Boolean).join(" · ")) || '<span class="text-muted">Profil belum dilengkapi.</span>'}</div>
+        <button class="btn btn-secondary btn-sm mt-1" data-lembaga="${esc(l.id)}">${isAdmin ? "Lengkapi / Ubah Profil" : "Lihat Profil"}</button></div>`).join("")}`;
+    if (isAdmin) {
+      let baru = "";
+      el("yy-logo").addEventListener("change", async (e) => {
+        baru = ""; const f = e.target.files[0]; if (!f) return;
+        try { baru = await kompresFoto(f, 400, 0.85, 48000, false); el("yy-logo-pesan").innerHTML = `<img src="${baru}" class="ttd-prev" alt="">`; } catch (err) { el("yy-logo-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+      });
+      el("yy-logo-simpan").addEventListener("click", async () => {
+        if (!baru) { el("yy-logo-pesan").innerHTML = `<div class="alert alert-error">Pilih gambar logo dulu.</div>`; return; }
+        try { await Api.call("yayasan.logoSimpan", { gambar_base64: baru }); try { localStorage.removeItem("simsantri_logo"); } catch (x) { /* abaikan */ } terapkanLogo(baru); Router.render(); } catch (err) { el("yy-logo-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+      });
+      const hapus = el("yy-logo-hapus");
+      if (hapus) hapus.addEventListener("click", async () => { try { await Api.call("yayasan.logoHapus", {}); localStorage.removeItem("simsantri_logo"); terapkanLogo(""); Router.render(); } catch (err) { alert(err.message); } });
+      el("yy-simpan").addEventListener("click", async (e) => {
+        e.target.disabled = true;
+        try { const h = await Api.call("yayasan.simpan", { data: ambilIsianProfil(YYS_DEF, "yy-") }); window.__namaYayasan = h.nama; el("yy-pesan").innerHTML = `<div class="alert alert-success">Profil yayasan tersimpan.</div>`; }
+        catch (err) { el("yy-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+        e.target.disabled = false;
+      });
+    }
+    main.querySelectorAll("[data-lembaga]").forEach(b => b.addEventListener("click", async () => {
+      const l = await Api.call("lembaga.profil", { id: b.dataset.lembaga });
+      const m = bukaModal(`<span>🏫</span> Profil ${esc(l.nama)}`, `<form onsubmit="return false;">${isianProfil(LEM_DEF, l, "lp-", isAdmin)}<div id="lp-pesan"></div></form>`,
+        isAdmin ? `<button type="button" class="btn btn-secondary" data-tutup="1">Batal</button><button type="button" class="btn btn-primary" id="lp-simpan">Simpan</button>` : `<button type="button" class="btn btn-primary" data-tutup="1">Tutup</button>`);
+      const simpan = m.overlay.querySelector("#lp-simpan");
+      if (simpan) simpan.addEventListener("click", async (e) => {
+        e.target.disabled = true;
+        try { await Api.call("lembaga.profilSimpan", { id: l.id, data: ambilIsianProfil(LEM_DEF, "lp-") }); RefCache.invalidate("lembaga"); m.tutup(); Router.render(); }
+        catch (err) { m.overlay.querySelector("#lp-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; e.target.disabled = false; }
+      });
+    }));
+  } catch (err) { tampilkanGalat(main, err); }
+});
+
+// ======================= FOTO PROFIL & GAMBAR TANDA TANGAN =======================
+
+async function renderMediaProfil(wadah, profil) {
+  if (!wadah) return;
+  const bisaTtd = profil.peran !== "wali_santri";
+  let ttd = "";
+  if (bisaTtd) { try { ttd = (await Api.call("ttd.get", {})).data_url || ""; } catch (e) { /* belum ada */ } }
+  wadah.innerHTML = `
+    <div class="card"><h3>Foto Profil</h3>
+      <div class="flex gap-2" style="align-items:center;flex-wrap:wrap;">${avatarKecil(profil, 72)}
+        <div style="flex:1;min-width:200px;"><input type="file" id="fp-file" accept="image/*"><div class="flex gap-1 mt-1"><button class="btn btn-secondary btn-sm" id="fp-simpan">Simpan Foto</button>${profil.url_foto ? `<button class="btn btn-danger btn-sm" id="fp-hapus">Hapus Foto</button>` : ""}</div><div id="fp-pesan"></div></div></div></div>
+    ${bisaTtd ? `<div class="card"><h3>Tanda Tangan Saya</h3>
+      <div class="text-muted text-sm mb-1">Gambar tanda tangan dipakai pada raport yang mengaktifkan mode <b>Gambar</b>/<b>Gambar + Barcode</b> bila Anda menjadi penandatangan (pengasuh, kepala, atau wali kelas). Gunakan tanda tangan di kertas putih yang difoto/dipindai.</div>
+      ${ttd ? `<img src="${esc(ttd)}" class="ttd-prev" alt="Tanda tangan">` : `<div class="empty-state" style="padding:12px;">Belum ada gambar tanda tangan.</div>`}
+      <input type="file" id="tt-file" accept="image/*" class="mt-1"><div id="tt-baru"></div>
+      <div class="flex gap-1 mt-1"><button class="btn btn-secondary btn-sm" id="tt-simpan">Simpan Tanda Tangan</button>${ttd ? `<button class="btn btn-danger btn-sm" id="tt-hapus">Hapus</button>` : ""}</div><div id="tt-pesan"></div></div>` : ""}`;
+  const el = (id) => document.getElementById(id);
+  let foto = "", tt = "";
+  el("fp-file").addEventListener("change", async (e) => {
+    foto = ""; const f = e.target.files[0]; if (!f) return;
+    try { foto = await kompresFoto(f, 160, 0.7, 48000, true); el("fp-pesan").innerHTML = `<img src="${foto}" alt="" style="width:64px;height:64px;border-radius:50%;margin-top:6px;">`; } catch (err) { el("fp-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+  });
+  el("fp-simpan").addEventListener("click", async () => {
+    if (!foto) { el("fp-pesan").innerHTML = `<div class="alert alert-error">Pilih foto dulu.</div>`; return; }
+    try {
+      const h = await Api.call("akun.fotoSaya", { gambar_base64: foto });
+      const p = Object.assign({}, Auth.getProfil(), { url_foto: h.url_foto }); Auth.setSesi(Auth.getToken(), p);
+      try { FotoStore.set(p.id, h.url_foto, foto); FotoStore.simpan(); } catch (x) { /* abaikan */ }
+      Router.render();
+    } catch (err) { el("fp-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+  });
+  const fh = el("fp-hapus");
+  if (fh) fh.addEventListener("click", async () => { try { await Api.call("akun.fotoSayaHapus", {}); Auth.setSesi(Auth.getToken(), Object.assign({}, Auth.getProfil(), { url_foto: "" })); Router.render(); } catch (err) { alert(err.message); } });
+  if (bisaTtd) {
+    el("tt-file").addEventListener("change", async (e) => {
+      tt = ""; const f = e.target.files[0]; if (!f) return;
+      try { tt = await kompresFoto(f, 500, 0.8, 48000, false); el("tt-baru").innerHTML = `<img src="${tt}" class="ttd-prev" alt="">`; } catch (err) { el("tt-baru").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+    });
+    el("tt-simpan").addEventListener("click", async () => {
+      if (!tt) { el("tt-pesan").innerHTML = `<div class="alert alert-error">Pilih gambar tanda tangan dulu.</div>`; return; }
+      try { await Api.call("ttd.simpan", { gambar_base64: tt }); renderMediaProfil(wadah, profil); } catch (err) { el("tt-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+    });
+    const th = el("tt-hapus");
+    if (th) th.addEventListener("click", async () => { try { await Api.call("ttd.hapus", {}); renderMediaProfil(wadah, profil); } catch (err) { alert(err.message); } });
+  }
+}
+
+// Admin: mengatur gambar tanda tangan akun lain (mis. pengasuh/kepala yang tidak memakai aplikasi)
+window.ttdAkun = async function (id) {
+  const a = (window.__akunDaftar || []).find(x => x.id === id);
+  if (!a) return;
+  let ada = "";
+  try { ada = (await Api.call("ttd.get", { id_guru: id })).data_url || ""; } catch (e) { /* belum ada */ }
+  let baru = "";
+  const m = bukaModal(`<span>✍️</span> Tanda Tangan — ${esc(a.nama)}`, `
+    ${ada ? `<img src="${esc(ada)}" class="ttd-prev" alt="">` : `<div class="empty-state" style="padding:12px;">Belum ada gambar tanda tangan.</div>`}
+    <input type="file" id="ta-file" accept="image/*" class="mt-1"><div id="ta-baru"></div><div id="ta-pesan" class="mt-1"></div>`,
+    `<button type="button" class="btn btn-secondary" data-tutup="1">Tutup</button>${ada ? `<button type="button" class="btn btn-danger" id="ta-hapus">Hapus</button>` : ""}<button type="button" class="btn btn-primary" id="ta-simpan">Simpan</button>`);
+  const q = (s) => m.overlay.querySelector(s);
+  q("#ta-file").addEventListener("change", async (e) => {
+    baru = ""; const f = e.target.files[0]; if (!f) return;
+    try { baru = await kompresFoto(f, 500, 0.8, 48000, false); q("#ta-baru").innerHTML = `<img src="${baru}" class="ttd-prev" alt="">`; } catch (err) { q("#ta-baru").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+  });
+  q("#ta-simpan").addEventListener("click", async () => {
+    if (!baru) { q("#ta-pesan").innerHTML = `<div class="alert alert-error">Pilih gambar dulu.</div>`; return; }
+    try { await Api.call("ttd.simpan", { id_guru: id, gambar_base64: baru }); m.tutup(); } catch (err) { q("#ta-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+  });
+  const h = q("#ta-hapus");
+  if (h) h.addEventListener("click", async () => { try { await Api.call("ttd.hapus", { id_guru: id }); m.tutup(); } catch (err) { q("#ta-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; } });
+};

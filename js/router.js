@@ -18,7 +18,7 @@ const Router = {
     const { name, params } = this.parse();
     const root = document.getElementById("app");
 
-    if (name !== "login" && !Auth.isLoggedIn()) {
+    if (name !== "login" && name !== "verifikasi" && !Auth.isLoggedIn()) {
       this.go("login");
       return;
     }

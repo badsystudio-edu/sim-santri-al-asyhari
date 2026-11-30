@@ -647,3 +647,6 @@ code.tersalin { background: #A7F3D0; border-color: #34D399; }
   .side-nav a.user-chip { padding: 6px; transform: none; box-shadow: none; }
   .side-nav a.user-chip:hover { transform: none; background: rgba(5,150,105,0.13); }
 }
+
+.katalog-penanda details.kat-grup summary { cursor: pointer; padding: 2px 0; }
+.katalog-penanda details.kat-grup[open] summary { margin-bottom: 4px; }

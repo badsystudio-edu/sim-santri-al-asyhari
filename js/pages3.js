@@ -1059,8 +1059,11 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
     try {
       const k = await Api.call("jenisraport.katalog", { sumber: el("jr-sumber").value, id: jr ? jr.id : undefined });
       const blok = Object.keys(k.blok).map(b => `<div class="kat-grup"><b>Tabel berulang ${b}</b> — letakkan <code data-salin="{{#${b}}}">{{#${b}}}</code> di awal baris templat, kolom:<div>${k.blok[b].map(c => `<code data-salin="{{${b}.${c}}}">{{${b}.${c}}}</code>`).join(" ")}</div></div>`).join("");
-      const grup = (k.grup || []).map(g => `<div class="kat-grup"><b>${esc(g.judul)}</b><div>${g.isi.map(x => `<code data-salin="{{${x}}}">{{${x}}}</code>`).join(" ")}</div></div>`).join("");
-      info(`<div class="katalog-penanda"><div class="text-muted text-sm">Klik sebuah kode untuk menyalinnya, lalu tempel di Google Docs.</div>${grup}${blok}
+      const chip = (g) => g.isi.map(x => `<code data-salin="{{${x}}}">{{${x}}}</code>`).join(" ");
+      const grup = (k.grup || []).map(g => /^Mapel /.test(g.judul)
+        ? `<details class="kat-grup"><summary><b>${esc(g.judul)}</b></summary><div>${chip(g)}</div></details>`
+        : `<div class="kat-grup"><b>${esc(g.judul)}</b><div>${chip(g)}</div></div>`).join("");
+      info(`<div class="katalog-penanda"><div class="text-muted text-sm">Klik sebuah kode untuk menyalinnya, lalu tempel di Google Docs. Tiap <b>mata pelajaran</b> punya kode sendiri (mis. <code>{{MAPEL.IPA}}</code>, <code>{{MAPEL.MTK.HARIAN}}</code>); mapel baru otomatis ikut. Kode mapel diatur di Data Master &rarr; Mata Pelajaran.</div>${grup}${blok}
         <div class="kat-grup text-muted text-sm">Pengubah: <code>{{NAMA_SANTRI | kapital}}</code> <code>| kecil</code> <code>| judul</code> <code>| bawaan:-</code> <code>| tanggal</code> <code>| ribuan</code> <code>| terbilang</code>. Baris tabel/paragraf yang memuat penanda yang dimatikan (peringkat, kehadiran, catatan) otomatis dihapus. <code>{{?KUNCI}}</code> di awal baris/paragraf menyembunyikannya bila nilainya kosong.</div></div>`);
     } catch (err) { info(`<div class="alert alert-error">${esc(err.message)}</div>`); }
   });

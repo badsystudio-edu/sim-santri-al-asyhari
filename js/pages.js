@@ -808,7 +808,8 @@ const MASTER_TABS = [
   { key: "kelompok", label: "Kelompok PTQ/TPQ", fields: [{ id: "nama_kelompok", label: "Nama Kelompok" }, { id: "pengajar", label: "Pengajar" },
     { id: "id_lembaga", label: "Lembaga", ref: "lembaga", jenis: "tpq" }, { id: "tingkat", label: "Tingkat untuk peringkat paralel (mis. Jilid 1)", opsional: true }] },
   { key: "kamar", label: "Kamar", fields: [{ id: "nama_kamar", label: "Nama Kamar" }, { id: "kapasitas", label: "Kapasitas" }] },
-  { key: "mapel", label: "Mata Pelajaran", fields: [{ id: "nama_mapel", label: "Nama Mata Pelajaran" }, { id: "id_lembaga", label: "Untuk lembaga", ref: "lembaga", kosong: "Umum (semua lembaga)" }] },
+  { key: "mapel", label: "Mata Pelajaran", fields: [{ id: "nama_mapel", label: "Nama Mata Pelajaran" }, { id: "id_lembaga", label: "Untuk lembaga", ref: "lembaga", kosong: "Umum (semua lembaga)" },
+    { id: "kode", label: "Kode penanda Google Docs (mis. mtk; kosong = otomatis dari nama)", opsional: true }] },
   { key: "jenis_ujian", label: "Jenis Ujian", fields: [{ id: "nama", label: "Nama Ujian (mis. PTS Ganjil)" }, { id: "kategori", label: "Masuk ke komponen nilai", options: "dinamis_kategori" }, { id: "semester", label: "Semester", options: ["Ganjil", "Genap"] }] },
   { key: "jenis_pelanggaran", label: "Jenis Pelanggaran", fields: [{ id: "nama", label: "Nama Pelanggaran" }] },
   { key: "warga", label: "Warga Sekolah", info: "Warga sekolah selain guru dan santri (mis. satpam, tata usaha) agar kehadirannya dapat dipindai. Cetak kartu barcode-nya di menu Kartu Guru/Warga.", fields: [{ id: "nama", label: "Nama" }, { id: "jabatan", label: "Jabatan (mis. Satpam, Tata Usaha)", opsional: true }] },
@@ -836,6 +837,7 @@ function isianMaster(f, nilai, lembaga, awalan) {
 }
 
 function sel(f, item, lembaga) {
+  if (f.id === "kode" && item.kode_efektif !== undefined) return `<code>{{MAPEL.${esc(item.kode_efektif)}}}</code>${item.kode ? "" : ` <span class="text-muted text-sm">(otomatis)</span>`}`;
   const nilai = item[f.id];
   if (f.ref === "akun") { const a = (window.__akunRef || []).find(x => String(x.id) === String(nilai)); return a ? esc(a.nama) : `<span class="text-muted">-</span>`; }
   if (f.options) { const daftarOpsi = f.options === "dinamis_kategori" ? (window.__kategoriUjian || ["PTS", "PAS"]) : f.options; const p = daftarOpsi.map(opsiPasang).find(([v]) => String(v) === String(nilai)); return esc(p ? p[1] : (nilai || "-")); }

@@ -814,6 +814,35 @@ function hasilRaportHtml(r) {
   </div>`;
 }
 
+// ---- pembantu pratinjau & cetak raport ----
+function urlAplikasi() {
+  let u = String(window.location.href || "").split("#")[0];
+  if (u && u.charAt(u.length - 1) !== "/" && !/\.html?$/i.test(u)) u += "/";
+  return u.replace(/index\.html?$/i, "");
+}
+function isiHtmlPenuh(h) { // dokumen HTML dari server -> isi <body> saja
+  return String(h || "").replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/<\/body>[\s\S]*$/i, "");
+}
+function srcdocPratinjau(h) {
+  return `<!doctype html><html><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" rel="stylesheet"><style>body{margin:0;padding:26px 32px;background:#fff;font-family:Arial,Helvetica,sans-serif;}img{max-width:100%;}</style></head><body>${isiHtmlPenuh(h)}</body></html>`;
+}
+function bukaJendelaCetak() { // dibuka saat klik agar tidak diblokir peramban; diisi setelah data siap
+  const w = window.open("", "_blank");
+  if (w) { try { w.document.write(`<p style="font-family:Arial;padding:24px;">Menyiapkan raport untuk dicetak...</p>`); } catch (e) { /* abaikan */ } }
+  return w;
+}
+function isiJendelaCetak(w, daftarHtml, judul) {
+  const isi = daftarHtml.map((h, i) => `<div style="${i < daftarHtml.length - 1 ? "page-break-after:always;" : ""}">${isiHtmlPenuh(h)}</div>`).join("");
+  w.document.open();
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(judul || "Raport")}</title><link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" rel="stylesheet"><style>@page{size:A4;margin:14mm 12mm;}body{margin:0;font-family:Arial,Helvetica,sans-serif;}img{max-width:100%;}table{page-break-inside:auto;}tr{page-break-inside:avoid;}</style></head><body>${isi}</body></html>`);
+  w.document.close(); w.focus();
+  setTimeout(() => { try { w.print(); } catch (e) { /* abaikan */ } }, 700);
+}
+function unduhBase64(b64, nama, mime) {
+  const a = document.createElement("a");
+  a.href = `data:${mime || "application/pdf"};base64,${b64}`; a.download = nama; a.click();
+}
+
 Router.add("raport", async (root) => {
   root.innerHTML = Shell("raport", `<div class="loading">Memuat...</div>`);
   const main = document.querySelector("main.content");
@@ -846,10 +875,11 @@ Router.add("raport", async (root) => {
           <div class="field"><label>Semester</label><select id="rp-semester"><option ${peng.semester_aktif === "Ganjil" ? "selected" : ""}>Ganjil</option><option ${peng.semester_aktif === "Genap" ? "selected" : ""}>Genap</option></select></div>
           <div class="field"><label>Tahun Ajaran</label><input type="text" id="rp-tahun" value="${esc(peng.tahun_ajaran)}"></div>
         </div>
-        <div class="flex gap-1"><button class="btn btn-primary btn-block" id="rp-tampil">Tampilkan</button><button class="btn btn-accent btn-block" id="rp-pdf">Cetak PDF</button></div>
+        <div class="seg" id="rp-mode"><button type="button" class="seg-btn aktif" data-mode="cetak">Pratinjau Cetak</button><button type="button" class="seg-btn" data-mode="layar">Tampilan Layar</button></div>
+        <div class="flex gap-1 mt-1" style="flex-wrap:wrap;"><button class="btn btn-primary" id="rp-tampil">Segarkan</button><button class="btn btn-accent" id="rp-cetak">🖨️ Cetak</button><button class="btn btn-secondary" id="rp-pdf">⬇ Unduh PDF</button></div>
       </div>
       <div id="rp-hasil"></div>
-      ${isWali ? "" : `<div id="leger-wrap"></div>`}`;
+      ${isWali ? "" : `<div id="rp-banyak"></div><div id="leger-wrap"></div>`}`;
     if (jenisList.length === 0) return;
 
     const el = (id) => document.getElementById(id);
@@ -880,14 +910,120 @@ Router.add("raport", async (root) => {
       return Object.assign({ jenis_raport_id: el("rp-jenis").value, semester: el("rp-semester").value, tahun_ajaran: el("rp-tahun").value.trim() }, tpq ? { kelompok_id: g } : { kelas_id: g });
     };
 
-    el("rp-tampil").addEventListener("click", async () => {
-      const hasilEl = el("rp-hasil");
-      const prm = param();
-      if (!prm.id_santri) { hasilEl.innerHTML = `<div class="alert alert-error">Pilih santri dulu.</div>`; return; }
-      hasilEl.innerHTML = `<div class="loading">Menghitung raport...</div>`;
-      try { hasilEl.innerHTML = hasilRaportHtml(await Api.call("raport.get", prm)); }
-      catch (err) { tampilkanGalat(hasilEl, err); }
+    // ---- pratinjau real-time: diperbarui otomatis tiap pilihan berubah (tanpa unduh)
+    let mode = "cetak", nomor = 0, penunda = null, cache = {};
+    const kunciParam = (prm) => JSON.stringify(prm);
+    async function perbarui(paksa) {
+      const hasilEl = el("rp-hasil"), prm = param();
+      if (!prm.id_santri) { hasilEl.innerHTML = `<div class="empty-state">Pilih santri untuk melihat raport.</div>`; return; }
+      const saya = ++nomor;
+      hasilEl.innerHTML = `<div class="loading">${mode === "cetak" ? "Menyusun pratinjau cetak..." : "Menghitung raport..."}</div>`;
+      try {
+        if (mode === "layar") { const d = await Api.call("raport.get", prm); if (saya === nomor) hasilEl.innerHTML = hasilRaportHtml(d); return; }
+        const kunci = kunciParam(prm);
+        let r = !paksa && cache[kunci] ? cache[kunci] : await Api.call("raport.html", prm);
+        if (r.engine === "docs") { // template Google Docs: pratinjau = PDF hasil template
+          if (!(cache[kunci] && cache[kunci].pdf) || paksa) { const p = await Api.call("raport.pdf", Object.assign({ verif_url: urlAplikasi() }, prm)); r = Object.assign({}, r, { pdf: p }); }
+          else r = cache[kunci];
+        }
+        cache[kunci] = r;
+        if (saya !== nomor) return; // pilihan sudah berganti
+        if (r.engine === "docs") {
+          hasilEl.innerHTML = `<div class="card"><div class="flex gap-1" style="flex-wrap:wrap;margin-bottom:8px;"><b>Pratinjau dari template Google Docs</b><span class="spacer"></span><button class="btn btn-secondary btn-sm" id="rp-cadangan">Pratinjau format bawaan</button></div>
+            ${r.pdf.peringatan ? `<div class="alert alert-error">${esc(r.pdf.peringatan)}</div>` : ""}
+            <iframe class="rp-pdf-frame" id="rp-frame" title="Pratinjau raport" src="data:application/pdf;base64,${r.pdf.base64}"></iframe></div>`;
+          const cad = el("rp-cadangan");
+          if (cad) cad.addEventListener("click", async () => { try { const b = await Api.call("raport.html", Object.assign({ paksa_bawaan: true }, prm)); hasilEl.innerHTML = `<div class="rp-kertas"><iframe id="rp-frame" class="rp-frame" sandbox="allow-same-origin" title="Pratinjau raport" srcdoc="${esc(srcdocPratinjau(b.html))}"></iframe></div>`; } catch (err) { alert(err.message); } });
+        } else {
+          hasilEl.innerHTML = `<div class="rp-kertas"><iframe id="rp-frame" class="rp-frame" sandbox="allow-same-origin" title="Pratinjau raport" srcdoc="${esc(srcdocPratinjau(r.html))}"></iframe></div>
+            <div class="text-muted text-sm mt-1">Inilah tampilan yang akan tercetak. Kotak barcode terisi saat dicetak (dokumen sah diterbitkan saat itu).</div>`;
+          const fr = el("rp-frame");
+          if (fr) fr.addEventListener("load", () => { try { fr.style.height = (fr.contentDocument.documentElement.scrollHeight + 8) + "px"; } catch (e) { /* abaikan */ } });
+        }
+      } catch (err) { if (saya === nomor) tampilkanGalat(hasilEl, err); }
+    }
+    const jadwalkan = () => { clearTimeout(penunda); penunda = setTimeout(() => perbarui(false), 350); };
+    el("rp-tampil").addEventListener("click", () => { cache = {}; perbarui(true); });
+    el("rp-mode").addEventListener("click", (e) => {
+      const t = e.target && e.target.closest ? e.target.closest("[data-mode]") : null;
+      if (!t) return;
+      mode = t.dataset.mode;
+      ["cetak", "layar"].forEach(m => { const b = document.querySelector(`#rp-mode [data-mode="${m}"]`); if (b && b.classList) b.classList.toggle("aktif", m === mode); });
+      perbarui(false);
     });
+    ["rp-jenis", "rp-semester", "rp-tahun"].concat(isWali ? [] : ["rp-kelas", "rp-santri"]).forEach(id => { el(id).addEventListener("change", jadwalkan); });
+    el("rp-tahun").addEventListener("input", jadwalkan);
+
+    // ---- cetak (jendela cetak peramban; menerbitkan kode dokumen & barcode)
+    el("rp-cetak").addEventListener("click", async (e) => {
+      const prm = param();
+      if (!prm.id_santri) { alert("Pilih santri dulu."); return; }
+      const btn = e.target, w = bukaJendelaCetak();
+      btn.disabled = true;
+      try {
+        const r = await Api.call("raport.html", Object.assign({ terbitkan: true, verif_url: urlAplikasi() }, prm));
+        if (r.engine === "docs") { if (w) w.close(); const p = await Api.call("raport.pdf", Object.assign({ verif_url: urlAplikasi() }, prm)); unduhBase64(p.base64, p.nama_file); if (p.peringatan) alert(p.peringatan); }
+        else if (w) isiJendelaCetak(w, [r.html], "Raport " + r.nama);
+        else alert("Jendela cetak diblokir peramban. Izinkan pop-up untuk situs ini.");
+      } catch (err) { if (w) w.close(); alert(err.message); }
+      btn.disabled = false;
+    });
+
+    // ---- cetak banyak: seluruh santri satu kelas/kelompok (atau yang dipilih) sekaligus
+    function gambarBanyak() {
+      const wadah = el("rp-banyak");
+      if (isWali || !wadah) return;
+      const tpq = jenisTerpilih().jenis_lembaga === "tpq", bidang = tpq ? "id_kelompok" : "id_kelas";
+      const daftar = santriAktif.filter(s => String(s[bidang]) === String(el("rp-kelas").value)).sort((a, b) => String(a.nama).localeCompare(String(b.nama)));
+      wadah.innerHTML = daftar.length === 0 ? "" : `<div class="card"><h3>Cetak Banyak</h3>
+        <div class="text-muted text-sm mb-1">Cetak raport seluruh santri ${tpq ? "kelompok" : "kelas"} ini sekaligus. Dibuka dalam satu jendela cetak (tiap santri berganti halaman); pilih "Simpan sebagai PDF" untuk satu berkas. Untuk raport ber-template Google Docs, hasilnya diunduh sebagai ZIP berisi PDF per santri.</div>
+        <div class="flex gap-1 mb-1"><button class="btn btn-secondary btn-sm" id="rb-semua">Pilih semua</button><button class="btn btn-secondary btn-sm" id="rb-kosong">Kosongkan</button><span class="spacer"></span><span class="text-sm" id="rb-jumlah">${daftar.length} dipilih</span></div>
+        <div class="rb-daftar" id="rb-daftar">${daftar.map(s => `<label class="rb-baris"><input type="checkbox" data-id="${esc(s.id)}" checked> ${esc(s.nama)}</label>`).join("")}</div>
+        <button class="btn btn-primary btn-block mt-1" id="rb-cetak">🖨️ Cetak yang Dipilih</button><div id="rb-pesan" class="mt-1"></div></div>`;
+      const dipilih = () => Array.from(wadah.querySelectorAll("input[data-id]")).filter(i => i.checked).map(i => ({ id: i.dataset.id, nama: (daftar.find(s => String(s.id) === i.dataset.id) || {}).nama || "" }));
+      const hitung = () => { const n = dipilih().length; el("rb-jumlah").textContent = n + " dipilih"; };
+      el("rb-semua").addEventListener("click", () => { wadah.querySelectorAll("input[data-id]").forEach(i => { i.checked = true; }); hitung(); });
+      el("rb-kosong").addEventListener("click", () => { wadah.querySelectorAll("input[data-id]").forEach(i => { i.checked = false; }); hitung(); });
+      el("rb-daftar").addEventListener("change", hitung);
+      el("rb-cetak").addEventListener("click", () => cetakBanyak(daftar, dipilih));
+    }
+    async function cetakBanyak(daftar, dipilih) {
+      const pilih = dipilih(), pesan = el("rb-pesan"), btn = el("rb-cetak");
+      if (pilih.length === 0) { pesan.innerHTML = `<div class="alert alert-error">Pilih minimal satu santri.</div>`; return; }
+      const dasar = { jenis_raport_id: el("rp-jenis").value, semester: el("rp-semester").value, tahun_ajaran: el("rp-tahun").value.trim(), terbitkan: true, verif_url: urlAplikasi() };
+      const w = bukaJendelaCetak();
+      btn.disabled = true;
+      const html = [], gagal = [];
+      try {
+        const awal = await Api.call("raport.htmlBanyak", Object.assign({ ids: [pilih[0].id] }, dasar));
+        if (awal.items[0] && awal.items[0].engine === "docs") { // template Google Docs: PDF per santri -> ZIP
+          if (w) w.close();
+          const berkas = [];
+          for (let i = 0; i < pilih.length; i++) {
+            pesan.innerHTML = `<div class="loading">Menyusun PDF ${i + 1} dari ${pilih.length}: ${esc(pilih[i].nama)}...</div>`;
+            try { const p = await Api.call("raport.pdf", Object.assign({}, dasar, { id_santri: pilih[i].id })); berkas.push({ nama: p.nama_file, base64: p.base64 }); }
+            catch (err) { gagal.push(pilih[i].nama + ": " + err.message); }
+          }
+          if (berkas.length) {
+            if (typeof JSZip !== "undefined") { const z = new JSZip(); berkas.forEach(b => z.file(b.nama, b.base64, { base64: true })); const blob = await z.generateAsync({ type: "base64" }); unduhBase64(blob, "Raport-banyak.zip", "application/zip"); }
+            else berkas.forEach(b => unduhBase64(b.base64, b.nama));
+          }
+        } else {
+          for (let i = 0; i < pilih.length; i += 10) {
+            const potong = pilih.slice(i, i + 10);
+            pesan.innerHTML = `<div class="loading">Menyiapkan ${Math.min(i + 10, pilih.length)} dari ${pilih.length} raport...</div>`;
+            const r = await Api.call("raport.htmlBanyak", Object.assign({ ids: potong.map(p => p.id) }, dasar));
+            r.items.forEach((it, k) => { if (it.html) html.push(it.html); else gagal.push((potong[k] ? potong[k].nama : it.id_santri) + ": " + (it.error || "gagal")); });
+          }
+          if (html.length && w) isiJendelaCetak(w, html, "Raport banyak"); else if (w) w.close();
+          if (html.length && !w) alert("Jendela cetak diblokir peramban. Izinkan pop-up untuk situs ini.");
+        }
+        pesan.innerHTML = `<div class="alert ${gagal.length ? "alert-error" : "alert-success"}">${html.length || pilih.length - gagal.length} raport disiapkan.${gagal.length ? " Gagal: " + gagal.map(esc).join("; ") : ""}</div>`;
+      } catch (err) { if (w) w.close(); pesan.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+      btn.disabled = false;
+    }
+    if (!isWali) { gambarBanyak(); ["rp-jenis", "rp-kelas"].forEach(id => el(id).addEventListener("change", gambarBanyak)); }
+    setTimeout(() => perbarui(false), 60); // pratinjau langsung tampil untuk pilihan awal
 
     if (!isWali) pasangLeger(paramLeger);
 
@@ -896,12 +1032,11 @@ Router.add("raport", async (root) => {
       if (!prm.id_santri) { alert("Pilih santri dulu."); return; }
       btn.disabled = true; btn.textContent = "Menyusun PDF...";
       try {
-        const d = await Api.call("raport.pdf", prm);
-        const a = document.createElement("a");
-        a.href = "data:application/pdf;base64," + d.base64; a.download = d.nama_file; a.click();
+        const d = await Api.call("raport.pdf", Object.assign({ verif_url: urlAplikasi() }, prm));
+        unduhBase64(d.base64, d.nama_file);
         if (d.peringatan) alert(d.peringatan);
       } catch (err) { alert(err.message); }
-      btn.disabled = false; btn.textContent = "Cetak PDF";
+      btn.disabled = false; btn.textContent = "⬇ Unduh PDF";
     });
   } catch (err) { tampilkanGalat(main, err); }
 });

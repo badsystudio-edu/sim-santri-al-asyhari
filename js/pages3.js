@@ -867,13 +867,13 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
   let skala = (() => { const s = bacaJsonFE(d.skala_predikat, []); return (Array.isArray(s) && s.length ? s : SKALA_BAWAAN).map(x => Object.assign({}, x)); })();
   const salin = (n, level) => {
     const h = { judul: n.judul || "", anak: (n.anak || []).map(a => salin(a, level + 1)) };
-    if (level === 1) { h.tipe = n.tipe || "kategori"; h._pil = (n.pilihan && n.pilihan.length ? n.pilihan : ["Baik", "Cukup", "Kurang"]).join(", "); }
+    if (level === 1) { h.tipe = n.tipe || "kategori"; h.tampil = n.tampil || "baris"; h._pil = (n.pilihan && n.pilihan.length ? n.pilihan : ["Baik", "Cukup", "Kurang"]).join(", "); }
     return h;
   };
   let bagian = (() => { const b = bacaJsonFE(d.bagian_tambahan, []); return Array.isArray(b) ? b.map(x => salin(x, 1)) : []; })();
   const petaKeServer = (n, level) => {
     const h = { judul: n.judul };
-    if (level === 1) { h.tipe = n.tipe; if (n.tipe === "kategori") h.pilihan = String(n._pil || "").split(",").map(s => s.trim()).filter(Boolean); }
+    if (level === 1) { h.tipe = n.tipe; if (n.tipe === "kategori") h.tampil = n.tampil || "baris"; if (n.tipe === "kategori") h.pilihan = String(n._pil || "").split(",").map(s => s.trim()).filter(Boolean); }
     if (n.anak && n.anak.length) h.anak = n.anak.map(a => petaKeServer(a, level + 1));
     return h;
   };
@@ -886,14 +886,22 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
         <div class="field"><label>Lembaga</label><select id="jr-lembaga">${lembaga.filter(l => l.status !== "nonaktif").map(l => `<option value="${esc(l.id)}" ${String(d.id_lembaga) === String(l.id) ? "selected" : ""}>${esc(l.nama)}</option>`).join("")}</select></div>
         <div class="field"><label>Isi raport (sumber data)</label><select id="jr-sumber">${Object.keys(SUMBER_LABEL).map(k => `<option value="${k}" ${d.sumber === k ? "selected" : ""}>${esc(SUMBER_LABEL[k])}</option>`).join("")}</select></div>
       </div>
-      ${teks("jr-judul", "Judul di raport", v("judul"), "kosongkan = judul bawaan")}
+      <div class="field"><label>Judul di raport <span class="text-muted">(boleh 2 baris, mis. baris kedua untuk periode)</span></label><textarea id="jr-judul" rows="2" maxlength="160" placeholder="kosongkan = judul bawaan">${v("judul")}</textarea></div>
+      <div class="grid-2">
+        <div class="field"><label>Tata letak raport</label><select id="jr-layout"><option value="tabel" ${d.layout !== "kelompok" ? "selected" : ""}>Tabel mata pelajaran (bawaan)</option><option value="kelompok" ${d.layout === "kelompok" ? "selected" : ""}>Lembar Hasil Belajar (mapel per kelompok)</option></select></div>
+        <div class="field"><label>Dasar nilai akhir &amp; peringkat</label><select id="jr-dasar"><option value="mapel" ${d.dasar_nilai !== "kelompok" ? "selected" : ""}>Rata-rata semua mapel</option><option value="kelompok" ${d.dasar_nilai === "kelompok" ? "selected" : ""}>Rata-rata dari rata-rata tiap kelompok</option></select></div>
+      </div>
+      <div class="text-muted text-sm mb-1">Format <b>Lembar Hasil Belajar</b> mengikuti raport referensi: mapel dikelompokkan (kelompok diatur di Data Master &rarr; Mata Pelajaran), ada tabel Nilai Akhir per kelompok beserta terbilang, sikap dapat berbentuk matriks, dan kehadiran bergaya "Ketidakhadiran".</div>
       <div class="grid-2">
         <div class="field"><label>Tanggal cetak raport</label><select id="jr-tgl-mode"><option value="otomatis" ${d.tanggal_cetak_mode !== "tetap" ? "selected" : ""}>Otomatis (hari saat dicetak)</option><option value="tetap" ${d.tanggal_cetak_mode === "tetap" ? "selected" : ""}>Tetap (tanggal pembagian raport)</option></select></div>
         <div class="field"><label>Tanggal tetap</label><input type="date" id="jr-tgl" value="${v("tanggal_cetak")}"></div>
       </div>
+      <label class="jr-cek"><input type="checkbox" id="jr-hari" ${d.tanggal_hari === "ya" ? "checked" : ""}> Tampilkan nama hari pada tanggal (mis. Selasa, 04 Agustus 2026)</label>
+      <div class="field"><label>Catatan kaki (NB) di raport</label><textarea id="jr-nb" rows="2" maxlength="500" placeholder="mis. Nilai akhir merupakan akumulasi seluruh aspek termasuk nilai kepribadian.">${v("catatan_kaki")}</textarea></div>
       <h4 class="jr-sub">Tanda tangan (urutan kiri → kanan)</h4>
       <div class="text-muted text-sm mb-1">Atur siapa yang menandatangani, urutannya, tulisan jabatannya, dan bentuk tanda tangan: <b>Kosong</b> (tanda tangan basah), <b>Gambar</b> (gambar tanda tangan akun yang diunggah), <b>Barcode</b> (bila dipindai menampilkan dokumen sah), atau <b>Gambar + Barcode</b>. Wali murid selalu tanda tangan basah. Gambar tanda tangan diunggah di <b>Akun Saya</b> (oleh orangnya) atau <b>Kelola Akun → TTD</b> (oleh admin).</div>
       <div id="jr-ttd"></div>
+      ${teks("jr-mengetahui", "Tulisan di atas tanda tangan (format Lembar Hasil Belajar)", v("mengetahui"), "Mengetahui,")}
       <h4 class="jr-sub">Nama penandatangan khusus raport ini</h4>
       <div class="text-muted text-sm mb-1">Nama otomatis diambil dari akun (pengasuh: Pengaturan Raport; kepala: Data Master &rarr; Lembaga; wali kelas: penugasan akun; wali murid: data wali santri). Isi di bawah hanya bila ingin menggantinya khusus untuk raport ini.</div>
       ${teks("jr-nama-pengasuh", "Nama Pengasuh (manual)", v("nama_pengasuh"), "")}
@@ -1003,6 +1011,7 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
       <div class="tb-bagian">
         <div class="tb-baris"><input type="text" data-p="${i}" data-f="judul" value="${esc(b.judul)}" placeholder="Judul bagian (mis. Sikap dan Kepribadian)" maxlength="80">
           <select data-p="${i}" data-f="tipe" aria-label="Bentuk penilaian">${tipeOpsi(b.tipe)}</select>
+          ${b.tipe === "kategori" ? `<select data-p="${i}" data-f="tampil" aria-label="Tampilan di raport"><option value="baris" ${b.tampil !== "matriks" ? "selected" : ""}>Tampil per baris</option><option value="matriks" ${b.tampil === "matriks" ? "selected" : ""}>Matriks ✔ per pilihan</option></select>` : ""}
           <button type="button" class="btn btn-danger btn-sm" data-aksi="hapus" data-p="${i}">✕</button></div>
         ${b.tipe === "kategori" ? `<input type="text" data-p="${i}" data-f="_pil" value="${esc(b._pil)}" placeholder="Pilihan dipisah koma (mis. Baik, Cukup, Kurang)" class="tb-pil">` : ""}
         ${(b.anak || []).map((sb, j) => `
@@ -1076,6 +1085,7 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
     const data = {
       id: jr ? jr.id : undefined, nama: el("jr-nama").value, id_lembaga: el("jr-lembaga").value, sumber: el("jr-sumber").value, judul: el("jr-judul").value,
       tanggal_cetak_mode: el("jr-tgl-mode").value, tanggal_cetak: el("jr-tgl").value,
+      layout: el("jr-layout").value, dasar_nilai: el("jr-dasar").value, tanggal_hari: el("jr-hari").checked ? "ya" : "tidak", catatan_kaki: el("jr-nb").value, mengetahui: el("jr-mengetahui").value,
       penandatangan: ttd.map(x => ({ peran: x.peran, tampil: x.tampil, label: x.label || "", mode: x.mode || "kosong" })),
       nama_pengasuh: el("jr-nama-pengasuh").value, nama_kepsek: el("jr-nama-kepsek").value, nip_kepsek: el("jr-nip-kepsek").value,
       peringkat_kelas: el("jr-p-kelas").checked ? "ya" : "tidak", peringkat_paralel: el("jr-p-paralel").checked ? "ya" : "tidak",

@@ -588,7 +588,8 @@ Router.add("nilai", async (root) => {
           <div class="field"><label>Tanggal</label><input type="date" id="nl-tanggal" value="${tglHariIni()}"></div>
         </div>
         <div class="field" id="nl-nama-wrap"><label>Judul Bab / Penilaian (tambah sebanyak bab yang ada, tiap bab satu judul)</label><input type="text" id="nl-nama" value="Ulangan Harian" placeholder="mis. Bab 2 Pecahan, Tugas 1, Kuis"></div>
-        <div id="nl-daftar" class="mt-1"></div>` : ""}
+        <div id="nl-daftar" class="mt-1"></div>
+        <div id="nl-bab" class="mt-1"></div>` : ""}
       </div>
       <div class="card"><h3>Riwayat Nilai</h3><div id="nl-riwayat"><div class="loading">Memuat...</div></div></div>`;
 
@@ -723,6 +724,35 @@ Router.add("nilai", async (root) => {
     }
     isiMapel();
     await muatData();
+
+    // ---- input nilai per bab: bab dibuat admin di Data Master; guru tinggal mengisi angka
+    async function gambarBab() {
+      const wadah = el("nl-bab");
+      if (!bisaInput || !wadah) return;
+      const p = pilihan();
+      if (!p.grupId || !p.mapel || p.jenis !== "harian") { wadah.innerHTML = ""; return; }
+      try {
+        const d = await Api.call("nilai.babGet", Object.assign(kunciGrup(p), { mapel: p.mapel }));
+        if (d.bab.length === 0) { wadah.innerHTML = ""; return; }
+        wadah.innerHTML = `<div class="card"><h3>Input per Bab — ${esc(p.mapel)}</h3>
+          <div class="text-muted text-sm mb-1">Bab ditetapkan admin di <b>Data Master → Bab Mapel</b>. Cukup isi nilai tiap bab (kosongkan bila belum ada); nilai yang sudah ada dapat diubah.</div>
+          <div class="table-wrap"><table class="data-table"><tr><th>Nama</th>${d.bab.map(b => `<th>${esc(b.kode)}<div class="text-sm" style="font-weight:400;">${esc(b.judul)}</div></th>`).join("")}</tr>
+          ${d.santri.map(s => `<tr><td>${esc(s.nama)}</td>${d.bab.map(b => { const v = (d.nilai[s.id] || {})[b.id]; return `<td><input type="number" step="0.1" min="0" max="100" inputmode="decimal" data-s="${esc(s.id)}" data-b="${esc(b.id)}" value="${v ? esc(v.nilai) : ""}" style="height:36px;min-width:64px;"></td>`; }).join("")}</tr>`).join("")}</table></div>
+          <button class="btn btn-primary btn-block mt-1" id="nb-simpan">Simpan Nilai Bab</button><div id="nb-pesan" class="mt-1"></div></div>`;
+        el("nb-simpan").addEventListener("click", async (e) => {
+          const items = Array.from(wadah.querySelectorAll("input[data-s]")).filter(i => i.value !== "").map(i => ({ id_santri: i.dataset.s, id_bab: i.dataset.b, nilai: i.value }));
+          if (items.length === 0) { el("nb-pesan").innerHTML = `<div class="alert alert-error">Isi minimal satu nilai.</div>`; return; }
+          e.target.disabled = true;
+          try {
+            const h = await Api.call("nilai.saveBatch", Object.assign(kunciGrup(p), { mapel: p.mapel, jenis: "harian", tanggal: el("nl-tanggal").value, items }));
+            el("nb-pesan").innerHTML = `<div class="alert alert-success">${esc(h.tersimpan)} nilai bab tersimpan.</div>`;
+            muatData();
+          } catch (err) { el("nb-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+          e.target.disabled = false;
+        });
+      } catch (err) { wadah.innerHTML = ""; }
+    }
+    if (bisaInput) { ["nl-kelas", "nl-mapel", "nl-jenis"].forEach(id => el(id).addEventListener("change", gambarBab)); gambarBab(); }
   } catch (err) { tampilkanGalat(main, err); }
 });
 
@@ -780,7 +810,7 @@ function hasilRaportHtml(r) {
   if (r.jenis === "hafalan") {
     const h = r.hafalan, k = h.kehadiran;
     return `<div class="card">
-      <h3>${esc(r.teks.judul)} — ${esc(r.semester)} ${esc(r.tahun_ajaran)}</h3>
+      <h3>${esc(r.teks.judul)} — ${esc(r.istilah_periode || "Semester")} ${esc(r.semester_label || r.semester)} ${esc(r.tahun_ajaran)}</h3>
       <div class="text-sm mb-1"><b>${esc(r.santri.nama)}</b> · NIS ${esc(r.santri.nis)} · ${esc(r.santri.grup_label)} ${esc(r.santri.kelas)} · ${esc(r.lembaga.nama)}</div>
       ${r.rows.length === 0 ? `<div class="empty-state">Belum ada setoran hafalan pada semester ini.</div>` : `
       <div class="table-wrap"><table class="data-table"><tr><th>No</th><th>Tanggal</th><th>Juz</th><th>Surah</th><th>Halaman</th><th>Jenis</th><th>Catatan</th></tr>
@@ -797,13 +827,14 @@ function hasilRaportHtml(r) {
   const sem = r.jenis === "semester", komp = r.komponen || [], terb = r.tampil.terbilang;
   const kolom = 6 + (sem ? 1 : 0) + komp.length + (terb === "semua" ? 1 : 0);
   const tTerb = (t) => terb !== "tidak" && t ? `<br><small class="terbilang">${esc(t)}</small>` : "";
-  const bobotTeks = `Harian ${r.bobot.harian}%, PTS ${r.bobot.pts}%${sem ? `, PAS ${r.bobot.pas}%` : ""}${komp.map(k => `, ${esc(k.nama)} ${k.bobot}%`).join("")}`;
+  const nmk = r.skema_nama || { harian: "Harian", pts: "PTS", pas: "PAS" };
+  const bobotTeks = `${esc(nmk.harian)} ${r.bobot.harian}%, ${esc(nmk.pts)} ${r.bobot.pts}%${sem ? `, ${esc(nmk.pas)} ${r.bobot.pas}%` : ""}${komp.map(k => `, ${esc(k.nama)} ${k.bobot}%`).join("")}`;
   return `<div class="card">
-    <h3>${esc(r.teks.judul)} — ${esc(r.semester)} ${esc(r.tahun_ajaran)}</h3>
+    <h3>${esc(r.teks.judul)} — ${esc(r.istilah_periode || "Semester")} ${esc(r.semester_label || r.semester)} ${esc(r.tahun_ajaran)}</h3>
     <div class="text-sm mb-1"><b>${esc(r.santri.nama)}</b> · NIS ${esc(r.santri.nis)} · ${esc(r.santri.grup_label)} ${esc(r.santri.kelas)} · ${esc(r.lembaga.nama)}</div>
     ${r.rows.length === 0 ? `<div class="empty-state">Belum ada nilai pada semester &amp; tahun ajaran ini.</div>` : `
     <div class="table-wrap"><table class="data-table">
-      <tr><th>Mata Pelajaran</th><th>Harian</th><th>PTS</th>${sem ? "<th>PAS</th>" : ""}${komp.map(k => `<th>${esc(k.nama)}</th>`).join("")}<th>Nilai Akhir</th>${terb === "semua" ? "<th>Terbilang</th>" : ""}<th>Predikat</th></tr>
+      <tr><th>Mata Pelajaran</th><th>${esc(r.skema_nama ? r.skema_nama.harian : "Harian")}</th><th>${esc(r.skema_nama ? r.skema_nama.pts : "PTS")}</th>${sem ? `<th>${esc(r.skema_nama ? r.skema_nama.pas : "PAS")}</th>` : ""}${komp.map(k => `<th>${esc(k.nama)}</th>`).join("")}<th>Nilai Akhir</th>${terb === "semua" ? "<th>Terbilang</th>" : ""}<th>Predikat</th></tr>
       ${r.rows.map(b => `<tr><td>${esc(b.mapel)}</td><td>${angkaFE(b.harian)}</td><td>${angkaFE(b.pts)}</td>${sem ? `<td>${angkaFE(b.pas)}</td>` : ""}${komp.map(k => `<td>${angkaFE(b.komponen[k.kode])}</td>`).join("")}<td><b>${angkaFE(b.akhir)}</b></td>${terb === "semua" ? `<td><small class="terbilang">${esc(b.akhir_terbilang)}</small></td>` : ""}<td>${predFE(b.predikat)}</td></tr>${r.tampil.bab ? rincianBabFE(b, kolom) : (b.catatan_mapel ? rincianBabFE({ bab: [], catatan_mapel: b.catatan_mapel }, kolom) : "")}`).join("")}
     </table></div>
     <div class="ringkas-raport">
@@ -812,6 +843,17 @@ function hasilRaportHtml(r) {
     </div>`}
     ${bawah}${tambahan}
   </div>`;
+}
+
+// Istilah & nama periode/komponen per lembaga (diatur admin di Profil Lembaga -> Skema Penilaian).
+function skemaFE(daftarLembaga, idLembaga) {
+  const l = (daftarLembaga || []).find(x => String(x.id) === String(idLembaga));
+  let k = null;
+  try { k = l && l.skema ? JSON.parse(l.skema) : null; } catch (e) { k = null; }
+  return { istilah: (k && k.istilah_periode) || "Semester", periode: Object.assign({ Ganjil: "Ganjil", Genap: "Genap" }, (k && k.periode) || {}), nama: Object.assign({ harian: "Harian", pts: "PTS", pas: "PAS" }, (k && k.nama) || {}) };
+}
+function opsiPeriode(sk, terpilih) {
+  return ["Ganjil", "Genap"].map(k => `<option value="${k}" ${k === terpilih ? "selected" : ""}>${esc(sk.periode[k])}</option>`).join("");
 }
 
 // ---- pembantu pratinjau & cetak raport ----
@@ -872,7 +914,7 @@ Router.add("raport", async (root) => {
           <div class="field"><label id="rp-label-grup">Kelas</label><select id="rp-kelas"></select></div>
           <div class="field"><label>Santri</label><select id="rp-santri"></select></div></div>`}
         <div class="grid-2">
-          <div class="field"><label>Semester</label><select id="rp-semester"><option ${peng.semester_aktif === "Ganjil" ? "selected" : ""}>Ganjil</option><option ${peng.semester_aktif === "Genap" ? "selected" : ""}>Genap</option></select></div>
+          <div class="field"><label id="rp-label-semester">Semester</label><select id="rp-semester"><option value="Ganjil" ${peng.semester_aktif === "Ganjil" ? "selected" : ""}>Ganjil</option><option value="Genap" ${peng.semester_aktif === "Genap" ? "selected" : ""}>Genap</option></select></div>
           <div class="field"><label>Tahun Ajaran</label><input type="text" id="rp-tahun" value="${esc(peng.tahun_ajaran)}"></div>
         </div>
         <div class="seg" id="rp-mode"><button type="button" class="seg-btn aktif" data-mode="cetak">Pratinjau Cetak</button><button type="button" class="seg-btn" data-mode="layar">Tampilan Layar</button></div>
@@ -884,6 +926,11 @@ Router.add("raport", async (root) => {
 
     const el = (id) => document.getElementById(id);
     const jenisTerpilih = () => jenisList.find(j => j.id === el("rp-jenis").value) || jenisList[0];
+    const isiPeriode = () => { // istilah & nama periode mengikuti lembaga jenis raport yang dipilih
+      const sk = skemaFE(lembaga, jenisTerpilih().id_lembaga), skrg = el("rp-semester").value || peng.semester_aktif;
+      el("rp-label-semester").textContent = sk.istilah; el("rp-semester").innerHTML = opsiPeriode(sk, skrg);
+    };
+    el("rp-jenis").addEventListener("change", isiPeriode); isiPeriode();
     function isiGrup() {
       if (isWali) return;
       const j = jenisTerpilih(), tpq = j.jenis_lembaga === "tpq";

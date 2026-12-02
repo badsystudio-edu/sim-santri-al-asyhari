@@ -811,9 +811,10 @@ const MASTER_TABS = [
   { key: "mapel", label: "Mata Pelajaran", fields: [{ id: "nama_mapel", label: "Nama Mata Pelajaran" }, { id: "id_lembaga", label: "Untuk lembaga", ref: "lembaga", kosong: "Umum (semua lembaga)" },
     { id: "kode", label: "Kode penanda Google Docs (mis. mtk; kosong = otomatis dari nama)", opsional: true },
     { id: "kelompok", label: "Kelompok materi (mis. Tarbiyah, Lisan — untuk format Lembar Hasil Belajar)", opsional: true }] },
-  { key: "jenis_ujian", label: "Jenis Ujian", fields: [{ id: "nama", label: "Nama Ujian (mis. PTS Ganjil)" }, { id: "kategori", label: "Masuk ke komponen nilai", options: "dinamis_kategori" }, { id: "semester", label: "Semester", options: ["Ganjil", "Genap"] }] },
+  { key: "jenis_ujian", label: "Jenis Ujian", info: "Tiap lembaga dapat memakai istilah dan komponen penilaiannya sendiri. Komponen sendiri (mis. Ujian Tartil), nama periode (Semester / Triwulan, Ganjil / Awwal), serta bobotnya dibuat di menu Profil Lembaga → tombol Skema Penilaian; setelah itu pilih komponennya di sini dan tentukan untuk lembaga mana jenis ujian ini.", fields: [{ id: "nama", label: "Nama Ujian (mis. PTS Ganjil)" }, { id: "id_lembaga", label: "Untuk lembaga", ref: "lembaga", kosong: "Semua lembaga (umum)", opsional: true }, { id: "kategori", label: "Masuk ke komponen nilai", options: "dinamis_kategori" }, { id: "semester", label: "Semester", options: ["Ganjil", "Genap"] }] },
   { key: "jenis_pelanggaran", label: "Jenis Pelanggaran", fields: [{ id: "nama", label: "Nama Pelanggaran" }] },
   { key: "warga", label: "Warga Sekolah", info: "Warga sekolah selain guru dan santri (mis. satpam, tata usaha) agar kehadirannya dapat dipindai. Cetak kartu barcode-nya di menu Kartu Guru/Warga.", fields: [{ id: "nama", label: "Nama" }, { id: "jabatan", label: "Jabatan (mis. Satpam, Tata Usaha)", opsional: true }] },
+  { key: "bab", label: "Bab Mapel", info: "Bab dibuat per mata pelajaran. Tiap bab otomatis punya penanda sendiri di Google Docs (mis. {{MAPEL.IPA.BAB1}}, .JUDUL, .NILAI, .CATATAN) dan guru tinggal mengisi nilainya di menu Nilai → Input per Bab.", fields: [{ id: "mapel", label: "Mata pelajaran", ref: "mapel_nama" }, { id: "judul", label: "Judul bab" }, { id: "kode", label: "Kode penanda (mis. BAB1; kosong = otomatis)", opsional: true }, { id: "urutan", label: "Urutan (angka)", opsional: true }, { id: "semester", label: "Berlaku di semester", options: [["", "Semua semester"], ["Ganjil", "Ganjil"], ["Genap", "Genap"]], opsional: true }] },
   { key: "wali", label: "Wali Santri", fields: [{ id: "nama_wali", label: "Nama Wali" }, { id: "hubungan", label: "Hubungan" }, { id: "kontak", label: "No. WhatsApp" }] }
 ];
 
@@ -823,7 +824,9 @@ function opsiPasang(o) { return Array.isArray(o) ? o : [o, o]; }
 function isianMaster(f, nilai, lembaga, awalan) {
   const id = awalan + f.id;
   let kontrol;
-  if (f.ref === "akun") {
+  if (f.ref === "mapel_nama") {
+    kontrol = `<select id="${id}">${(window.__mapelRef || []).map(n => `<option value="${esc(n)}" ${String(nilai) === String(n) ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+  } else if (f.ref === "akun") {
     kontrol = `<select id="${id}"><option value="">${esc(f.kosong || "")}</option>${(window.__akunRef || []).map(a => `<option value="${esc(a.id)}" ${String(nilai) === String(a.id) ? "selected" : ""}>${esc(a.nama)} (${esc(a.peran)})</option>`).join("")}</select>`;
   } else if (f.options) {
     const daftarOpsi = f.options === "dinamis_kategori" ? (window.__kategoriUjian || ["PTS", "PAS"]) : f.options;
@@ -840,6 +843,7 @@ function isianMaster(f, nilai, lembaga, awalan) {
 function sel(f, item, lembaga) {
   if (f.id === "kode" && item.kode_efektif !== undefined) return `<code>{{MAPEL.${esc(item.kode_efektif)}}}</code>${item.kode ? "" : ` <span class="text-muted text-sm">(otomatis)</span>`}`;
   const nilai = item[f.id];
+  if (f.ref === "mapel_nama") return esc(nilai || "-");
   if (f.ref === "akun") { const a = (window.__akunRef || []).find(x => String(x.id) === String(nilai)); return a ? esc(a.nama) : `<span class="text-muted">-</span>`; }
   if (f.options) { const daftarOpsi = f.options === "dinamis_kategori" ? (window.__kategoriUjian || ["PTS", "PAS"]) : f.options; const p = daftarOpsi.map(opsiPasang).find(([v]) => String(v) === String(nilai)); return esc(p ? p[1] : (nilai || "-")); }
   if (f.ref) {
@@ -858,7 +862,11 @@ Router.add("master", async (root, params) => {
   const tab = MASTER_TABS.find(t => t.key === activeTab) || MASTER_TABS[0];
   try { // data pendukung pilihan dinamis (komponen nilai tambahan, akun untuk kepala lembaga)
     const pg = await Ref.pengaturan();
-    window.__kategoriUjian = ["PTS", "PAS"].concat((pg.komponen_tambahan || []).map(k => k.kode));
+    const pasangan = [["PTS", "PTS (tengah periode)"], ["PAS", "PAS (akhir periode)"]], ada = { PTS: 1, PAS: 1 };
+    (pg.komponen_tambahan || []).forEach(k => { if (!ada[k.kode]) { ada[k.kode] = 1; pasangan.push([k.kode, `${k.kode} — ${k.nama} (umum)`]); } });
+    ((await Ref.lembaga()).items || []).forEach(l => { let s = null; try { s = l.skema ? JSON.parse(l.skema) : null; } catch (e) { s = null; } if (s && Array.isArray(s.tambahan)) s.tambahan.forEach(k => { if (!ada[k.kode]) { ada[k.kode] = 1; pasangan.push([k.kode, `${k.kode} — ${k.nama} (${l.nama})`]); } }); });
+    window.__kategoriUjian = pasangan;
+    if (tab.key === "bab") window.__mapelRef = Array.from(new Set(((await Ref.mapel()).items || []).map(m => m.nama_mapel)));
     if (tab.key === "lembaga" && isAdmin) window.__akunRef = ((await Api.call("akun.list", {})).items || []).filter(a => a.peran !== "wali_santri" && a.status !== "nonaktif");
   } catch (e) { /* tetap tampil dengan pilihan bawaan */ }
 

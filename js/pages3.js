@@ -1123,13 +1123,18 @@ Router.add("isiraport", async (root) => {
         <div class="field"><label>Jenis Raport</label><select id="ir-jenis">${jenisList.map(j => `<option value="${esc(j.id)}">${esc(j.nama)} (${esc(j.nama_lembaga)})</option>`).join("")}</select></div>
         <div class="grid-2"><div class="field"><label id="ir-label-grup">Kelas</label><select id="ir-kelas"></select></div><div class="field"><label>Santri</label><select id="ir-santri"></select></div></div>
         <div class="grid-2">
-          <div class="field"><label>Semester</label><select id="ir-semester"><option ${peng.semester_aktif === "Ganjil" ? "selected" : ""}>Ganjil</option><option ${peng.semester_aktif === "Genap" ? "selected" : ""}>Genap</option></select></div>
+          <div class="field"><label id="ir-label-semester">Semester</label><select id="ir-semester"><option value="Ganjil" ${peng.semester_aktif === "Ganjil" ? "selected" : ""}>Ganjil</option><option value="Genap" ${peng.semester_aktif === "Genap" ? "selected" : ""}>Genap</option></select></div>
           <div class="field"><label>Tahun Ajaran</label><input type="text" id="ir-tahun" value="${esc(peng.tahun_ajaran)}"></div>
         </div>
         <button class="btn btn-primary btn-block" id="ir-muat">Muat Isian</button>
       </div>
       <div id="ir-form"></div>`;
     const jenisTerpilih = () => jenisList.find(j => j.id === el("ir-jenis").value) || jenisList[0];
+    const isiPeriode = () => { // istilah & nama periode mengikuti lembaga jenis raport yang dipilih
+      const sk = skemaFE(lembaga, jenisTerpilih().id_lembaga), skrg = el("ir-semester").value || peng.semester_aktif;
+      el("ir-label-semester").textContent = sk.istilah; el("ir-semester").innerHTML = opsiPeriode(sk, skrg);
+    };
+    el("ir-jenis").addEventListener("change", isiPeriode); isiPeriode();
     function isiSantri() {
       const tpq = jenisTerpilih().jenis_lembaga === "tpq", bidang = tpq ? "id_kelompok" : "id_kelas";
       el("ir-santri").innerHTML = santriAktif.filter(s => String(s[bidang]) === String(el("ir-kelas").value)).sort((a, b) => String(a.nama).localeCompare(String(b.nama))).map(s => `<option value="${esc(s.id)}">${esc(s.nama)}</option>`).join("");
@@ -1456,7 +1461,7 @@ Router.add("profilyayasan", async (root) => {
         ${isAdmin ? `<button class="btn btn-primary btn-block mt-1" id="yy-simpan">Simpan Profil Yayasan</button>` : ""}<div id="yy-pesan" class="mt-1"></div></div>
       ${lembaga.map(l => `<div class="card"><h3>${esc(l.nama)} <span class="chip chip-nonaktif">${l.jenis === "tpq" ? "TPQ" : "Sekolah"}</span></h3>
         <div class="text-sm">${esc([l.npsn ? "NPSN " + l.npsn : "", l.akreditasi ? "Akreditasi " + l.akreditasi : "", l.alamat, l.kab_kota].filter(Boolean).join(" · ")) || '<span class="text-muted">Profil belum dilengkapi.</span>'}</div>
-        <button class="btn btn-secondary btn-sm mt-1" data-lembaga="${esc(l.id)}">${isAdmin ? "Lengkapi / Ubah Profil" : "Lihat Profil"}</button></div>`).join("")}`;
+        <button class="btn btn-secondary btn-sm mt-1" data-lembaga="${esc(l.id)}">${isAdmin ? "Lengkapi / Ubah Profil" : "Lihat Profil"}</button>${isAdmin ? ` <button class="btn btn-secondary btn-sm mt-1" onclick='bukaSkemaLembaga("${esc(l.id)}")'>Skema Penilaian</button>` : ""}</div>`).join("")}`;
     if (isAdmin) {
       let baru = "";
       el("yy-logo").addEventListener("change", async (e) => {
@@ -1559,4 +1564,75 @@ window.ttdAkun = async function (id) {
   });
   const h = q("#ta-hapus");
   if (h) h.addEventListener("click", async () => { try { await Api.call("ttd.hapus", { id_guru: id }); m.tutup(); } catch (err) { q("#ta-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; } });
+};
+
+
+// ======================= SKEMA PENILAIAN PER LEMBAGA (istilah periode, nama & bobot komponen, komponen sendiri) =======================
+
+window.bukaSkemaLembaga = async function (id) {
+  const [sk, lemRes] = await Promise.all([Api.call("lembaga.skema", { id }), Api.call("master.list", { entity: "lembaga" })]);
+  const l = (lemRes.items || []).find(x => String(x.id) === String(id)) || { nama: "" };
+  const tambahan = (sk.tambahan || []).map(k => Object.assign({}, k));
+  const v = (x) => esc(x === undefined || x === null ? "" : x);
+  const m = bukaModal(`<span>⚖️</span> Skema Penilaian — ${esc(l.nama)}`, `
+    <form onsubmit="return false;">
+      <div class="text-muted text-sm mb-1">Atur istilah dan komponen penilaian <b>khusus lembaga ini</b> (mis. sekolah umum memakai "Semester Ganjil/Genap", TPQ memakai "Triwulan: Awwal/Tsani"). ${sk.kustom ? "" : "<b>Saat ini mengikuti pengaturan umum.</b> "}Total bobot semua komponen harus 100.</div>
+      <div class="field"><label>Istilah periode</label><input type="text" id="sk-istilah" value="${v(sk.istilah_periode)}" maxlength="30" placeholder="Semester / Triwulan / Caturwulan"></div>
+      <div class="grid-2">
+        <div class="field"><label>Nama periode pertama</label><input type="text" id="sk-p1" value="${v(sk.periode.Ganjil)}" maxlength="30" placeholder="Ganjil / Awwal"></div>
+        <div class="field"><label>Nama periode kedua</label><input type="text" id="sk-p2" value="${v(sk.periode.Genap)}" maxlength="30" placeholder="Genap / Tsani"></div>
+      </div>
+      <h4 class="jr-sub">Komponen penilaian</h4>
+      ${[["harian", "Harian"], ["pts", "Tengah periode (PTS)"], ["pas", "Akhir periode (PAS)"]].map(([k, ket]) => `<div class="komp-baris"><span style="min-width:130px;">${ket}</span><input type="text" id="sk-n-${k}" value="${v(sk.nama[k])}" maxlength="30" placeholder="Nama tampil"><input type="number" id="sk-b-${k}" value="${v(sk.bobot[k])}" min="0" max="100" style="max-width:84px;" aria-label="Bobot ${ket}"><span>%</span></div>`).join("")}
+      <div class="text-muted text-sm mb-1">Komponen sendiri (mis. Ujian Tartil, Hafalan). Setelah dibuat, pilih komponen ini pada <b>Data Master → Jenis Ujian</b>.</div>
+      <div id="sk-tambahan"></div>
+      <button type="button" class="btn btn-secondary btn-sm" id="sk-tambah">+ Komponen sendiri</button>
+      <div id="sk-total" class="text-sm mt-1"></div><div id="sk-pesan" class="mt-1"></div>
+    </form>`,
+    `<button type="button" class="btn btn-secondary" data-tutup="1">Batal</button>${sk.kustom ? `<button type="button" class="btn btn-secondary" id="sk-umum">Pakai Pengaturan Umum</button>` : ""}<button type="button" class="btn btn-primary" id="sk-simpan">Simpan</button>`);
+  const q = (s) => m.overlay.querySelector("#" + s);
+  const hitung = () => {
+    const t = ["harian", "pts", "pas"].reduce((a, k) => a + (Number(q("sk-b-" + k).value) || 0), 0) + tambahan.reduce((a, k) => a + (Number(k.bobot) || 0), 0);
+    q("sk-total").innerHTML = `Total bobot: <b style="color:${Math.abs(t - 100) < 0.001 ? "#047857" : "#B91C1C"};">${t}%</b> ${Math.abs(t - 100) < 0.001 ? "✓" : "(harus 100)"}`;
+  };
+  const gambar = () => {
+    q("sk-tambahan").innerHTML = tambahan.length === 0 ? `<div class="text-muted text-sm">Belum ada komponen sendiri.</div>` : tambahan.map((k, i) => `
+      <div class="komp-baris">
+        <input type="text" data-i="${i}" data-f="nama" value="${v(k.nama)}" placeholder="Nama (mis. Ujian Tartil)">
+        <input type="text" data-i="${i}" data-f="kode" value="${v(k.kode)}" placeholder="Kode" maxlength="12" style="max-width:96px;">
+        <input type="number" data-i="${i}" data-f="bobot" value="${v(k.bobot)}" min="0" max="100" style="max-width:76px;">
+        <label class="komp-pts"><input type="checkbox" data-i="${i}" data-f="masuk_pts" ${k.masuk_pts === "ya" ? "checked" : ""}> ikut raport tengah periode</label>
+        <button type="button" class="btn btn-danger btn-sm" data-hapus="${i}">✕</button></div>`).join("");
+    hitung();
+  };
+  gambar();
+  ["harian", "pts", "pas"].forEach(k => q("sk-b-" + k).addEventListener("input", hitung));
+  q("sk-tambahan").addEventListener("input", (e) => {
+    const t = e.target; if (!t || !t.dataset || t.dataset.f === undefined) return;
+    const k = tambahan[Number(t.dataset.i)]; if (!k) return;
+    k[t.dataset.f] = t.dataset.f === "masuk_pts" ? (t.checked ? "ya" : "tidak") : t.value;
+    hitung();
+  });
+  q("sk-tambahan").addEventListener("click", (e) => {
+    const t = e.target && e.target.closest ? e.target.closest("[data-hapus]") : null; if (!t) return;
+    tambahan.splice(Number(t.dataset.hapus), 1); gambar();
+  });
+  q("sk-tambah").addEventListener("click", () => { tambahan.push({ kode: "", nama: "", bobot: 0, masuk_pts: "ya" }); gambar(); });
+  const selesai = () => { RefCache.invalidate("lembaga"); m.tutup(); Router.render(); };
+  q("sk-simpan").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try {
+      await Api.call("lembaga.skemaSimpan", { id, data: {
+        istilah_periode: q("sk-istilah").value, periode: { Ganjil: q("sk-p1").value, Genap: q("sk-p2").value },
+        nama: { harian: q("sk-n-harian").value, pts: q("sk-n-pts").value, pas: q("sk-n-pas").value },
+        bobot: { harian: q("sk-b-harian").value, pts: q("sk-b-pts").value, pas: q("sk-b-pas").value },
+        tambahan: tambahan.map(k => ({ kode: k.kode, nama: k.nama, bobot: Number(k.bobot) || 0, masuk_pts: k.masuk_pts })) } });
+      selesai();
+    } catch (err) { q("sk-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; e.target.disabled = false; }
+  });
+  const umum = q("sk-umum");
+  if (umum) umum.addEventListener("click", async () => {
+    if (!confirm("Kembali memakai pengaturan umum untuk lembaga ini?")) return;
+    try { await Api.call("lembaga.skemaSimpan", { id, gunakan_umum: true }); selesai(); } catch (err) { q("sk-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
+  });
 };

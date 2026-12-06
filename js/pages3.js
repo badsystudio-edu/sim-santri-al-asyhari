@@ -849,6 +849,7 @@ async function renderJenisRaport(container) {
 }
 
 const SKALA_BAWAAN = [{ min: 90, label: "A", ket: "Sangat Baik" }, { min: 80, label: "B", ket: "Baik" }, { min: 70, label: "C", ket: "Cukup" }, { min: 0, label: "D", ket: "Kurang" }];
+const SIKAP_REFERENSI = [{"judul": "Sikap dan Kepribadian", "tipe": "kategori", "pilihan": ["Baik", "Cukup", "Kurang"], "tampil": "matriks", "anak": [{"judul": "Sopan Santun", "anak": [{"judul": "Sikap terhadap guru"}, {"judul": "Sikap di dalam kelas"}, {"judul": "Sikap kepada sesama"}, {"judul": "Sikap kepada lawan jenis"}]}, {"judul": "Kedisiplinan", "anak": [{"judul": "Sikap datang tepat waktu"}, {"judul": "Sikap disiplin pembelajaran"}, {"judul": "Sikap mengikuti sholat jamaah"}]}, {"judul": "Kepatuhan", "anak": [{"judul": "Sikap patuh terhadap aturan pesantren"}, {"judul": "Sikap terhadap guru"}, {"judul": "Sikap patuh terhadap kegiatan pesantren"}]}, {"judul": "Kepedulian/Empati", "anak": [{"judul": "Terhadap guru dan teman"}, {"judul": "Lingkungan dan Sekitar"}, {"judul": "Terhadap orang lain yang membutuhkan"}]}, {"judul": "Tanggung Jawab", "anak": [{"judul": "Tanggung jawab terhadap kegiatan pesantren"}, {"judul": "Terhadap tugas yang diberikan"}, {"judul": "Terhadap diri sendiri"}]}]}];
 const SKALA_ARAB = [{ min: 90, label: "ممتاز", ket: "Mumtaz" }, { min: 80, label: "جيد جدا", ket: "Jayyid Jiddan" }, { min: 70, label: "جيد", ket: "Jayyid" }, { min: 0, label: "مقبول", ket: "Maqbul" }];
 
 function bacaJsonFE(teks, cadangan) {
@@ -925,7 +926,7 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
       <h4 class="jr-sub">Bagian tambahan (opsional)</h4>
       <div class="text-muted text-sm mb-1">Tambahkan bagian sendiri, mis. <b>Sikap dan Kepribadian</b> &rarr; sub <b>Sopan Santun</b> &rarr; uraian <b>Sikap terhadap guru</b>. Penilaian tiap bagian: <b>kategori</b> (mis. Baik/Cukup/Kurang), <b>centang</b>, atau <b>nilai</b>. Diisi wali kelas/admin di menu <b>Isi Raport</b>.</div>
       <div id="jr-tree"></div>
-      <button type="button" class="btn btn-secondary btn-sm" id="jr-tree-tambah">+ Tambah Bagian</button>
+      <div class="flex gap-1" style="flex-wrap:wrap;"><button type="button" class="btn btn-secondary btn-sm" id="jr-tree-tambah">+ Tambah Bagian</button><button type="button" class="btn btn-secondary btn-sm" id="jr-tree-contoh">Isi contoh Sikap &amp; Kepribadian (raport referensi)</button></div>
       <h4 class="jr-sub">Format tampilan raport</h4>
       <div class="field"><select id="jr-engine"><option value="bawaan" ${d.engine !== "docs" ? "selected" : ""}>Format bawaan aplikasi</option><option value="docs" ${d.engine === "docs" ? "selected" : ""}>Template Google Docs (bisa diedit seperti Word)</option></select></div>
       <div id="jr-docs-wrap">
@@ -1036,6 +1037,10 @@ function bukaEditorJenisRaport(jr, lembaga, container) {
     if (t.dataset.aksi === "tambah") { (n.anak = n.anak || []).push({ judul: "", anak: [] }); }
     else if (t.dataset.aksi === "hapus") { if (p.length === 1) bagian.splice(p[0], 1); else { const induk = simpul(p.slice(0, -1).join(".")).n; induk.anak.splice(p[p.length - 1], 1); } }
     gambarPohon();
+  });
+  el("jr-tree-contoh").addEventListener("click", () => {
+    if (bagian.length && !confirm("Ganti bagian tambahan yang ada dengan contoh Sikap & Kepribadian (5 kelompok, 16 butir, tampilan matriks)?")) return;
+    bagian = SIKAP_REFERENSI.map(x => salin(x, 1)); gambarPohon();
   });
   el("jr-tree-tambah").addEventListener("click", () => { bagian.push({ judul: "", tipe: "kategori", _pil: "Baik, Cukup, Kurang", anak: [] }); gambarPohon(); });
 
@@ -1461,7 +1466,7 @@ Router.add("profilyayasan", async (root) => {
         ${isAdmin ? `<button class="btn btn-primary btn-block mt-1" id="yy-simpan">Simpan Profil Yayasan</button>` : ""}<div id="yy-pesan" class="mt-1"></div></div>
       ${lembaga.map(l => `<div class="card"><h3>${esc(l.nama)} <span class="chip chip-nonaktif">${l.jenis === "tpq" ? "TPQ" : "Sekolah"}</span></h3>
         <div class="text-sm">${esc([l.npsn ? "NPSN " + l.npsn : "", l.akreditasi ? "Akreditasi " + l.akreditasi : "", l.alamat, l.kab_kota].filter(Boolean).join(" · ")) || '<span class="text-muted">Profil belum dilengkapi.</span>'}</div>
-        <button class="btn btn-secondary btn-sm mt-1" data-lembaga="${esc(l.id)}">${isAdmin ? "Lengkapi / Ubah Profil" : "Lihat Profil"}</button>${isAdmin ? ` <button class="btn btn-secondary btn-sm mt-1" onclick='bukaSkemaLembaga("${esc(l.id)}")'>Skema Penilaian</button>` : ""}</div>`).join("")}`;
+        <button class="btn btn-secondary btn-sm mt-1" data-lembaga="${esc(l.id)}">${isAdmin ? "Lengkapi / Ubah Profil" : "Lihat Profil"}</button>${isAdmin ? ` <button class="btn btn-primary btn-sm mt-1" onclick='bukaSkemaLembaga("${esc(l.id)}")'>⚖️ Skema Penilaian</button>` : ""}</div>`).join("")}`;
     if (isAdmin) {
       let baru = "";
       el("yy-logo").addEventListener("change", async (e) => {

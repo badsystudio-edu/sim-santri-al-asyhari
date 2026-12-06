@@ -735,12 +735,14 @@ Router.add("nilai", async (root) => {
         const d = await Api.call("nilai.babGet", Object.assign(kunciGrup(p), { mapel: p.mapel }));
         if (d.bab.length === 0) { wadah.innerHTML = ""; return; }
         wadah.innerHTML = `<div class="card"><h3>Input per Bab — ${esc(p.mapel)}</h3>
-          <div class="text-muted text-sm mb-1">Bab ditetapkan admin di <b>Data Master → Bab Mapel</b>. Cukup isi nilai tiap bab (kosongkan bila belum ada); nilai yang sudah ada dapat diubah.</div>
+          <div class="text-muted text-sm mb-1">Bab ditetapkan admin di <b>Data Master → Bab Mapel</b>. Cukup isi nilai tiap bab (kosongkan bila belum ada) dan, bila perlu, <b>catatan</b> di bawah angkanya; yang sudah ada dapat diubah. Predikat tiap bab dihitung otomatis.</div>
           <div class="table-wrap"><table class="data-table"><tr><th>Nama</th>${d.bab.map(b => `<th>${esc(b.kode)}<div class="text-sm" style="font-weight:400;">${esc(b.judul)}</div></th>`).join("")}</tr>
-          ${d.santri.map(s => `<tr><td>${esc(s.nama)}</td>${d.bab.map(b => { const v = (d.nilai[s.id] || {})[b.id]; return `<td><input type="number" step="0.1" min="0" max="100" inputmode="decimal" data-s="${esc(s.id)}" data-b="${esc(b.id)}" value="${v ? esc(v.nilai) : ""}" style="height:36px;min-width:64px;"></td>`; }).join("")}</tr>`).join("")}</table></div>
+          ${d.santri.map(s => `<tr><td>${esc(s.nama)}</td>${d.bab.map(b => { const v = (d.nilai[s.id] || {})[b.id]; return `<td><input type="number" step="0.1" min="0" max="100" inputmode="decimal" data-s="${esc(s.id)}" data-b="${esc(b.id)}" value="${v ? esc(v.nilai) : ""}" style="height:36px;min-width:64px;"><input type="text" maxlength="300" data-cs="${esc(s.id)}" data-cb="${esc(b.id)}" value="${v ? esc(v.catatan) : ""}" placeholder="catatan" style="height:30px;margin-top:4px;font-size:12px;min-width:92px;"></td>`; }).join("")}</tr>`).join("")}</table></div>
           <button class="btn btn-primary btn-block mt-1" id="nb-simpan">Simpan Nilai Bab</button><div id="nb-pesan" class="mt-1"></div></div>`;
         el("nb-simpan").addEventListener("click", async (e) => {
-          const items = Array.from(wadah.querySelectorAll("input[data-s]")).filter(i => i.value !== "").map(i => ({ id_santri: i.dataset.s, id_bab: i.dataset.b, nilai: i.value }));
+          const catatan = {};
+          Array.from(wadah.querySelectorAll("input[data-cs]")).filter(i => i.dataset.cs !== undefined).forEach(i => { catatan[i.dataset.cs + "|" + i.dataset.cb] = i.value; });
+          const items = Array.from(wadah.querySelectorAll("input[data-s]")).filter(i => i.dataset.s !== undefined && i.value !== "").map(i => ({ id_santri: i.dataset.s, id_bab: i.dataset.b, nilai: i.value, catatan: catatan[i.dataset.s + "|" + i.dataset.b] || "" }));
           if (items.length === 0) { el("nb-pesan").innerHTML = `<div class="alert alert-error">Isi minimal satu nilai.</div>`; return; }
           e.target.disabled = true;
           try {

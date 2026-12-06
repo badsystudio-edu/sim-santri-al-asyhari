@@ -801,7 +801,7 @@ function fileToBase64(file) {
 
 const LEMBAGA_JENIS = [["sekolah", "Sekolah — santri dikelompokkan per Kelas"], ["tpq", "TPQ — santri dikelompokkan per Kelompok"]];
 const MASTER_TABS = [
-  { key: "lembaga", label: "Lembaga", info: "Satu yayasan dapat memiliki beberapa lembaga (mis. SMP dan TPQ). Tiap kelas, kelompok, dan mata pelajaran dikaitkan ke lembaganya agar raport, nilai, dan akses guru terpisah dengan benar.",
+  { key: "lembaga", label: "Lembaga", info: "Satu yayasan dapat memiliki beberapa lembaga (mis. SMP dan TPQ). Tiap kelas, kelompok, dan mata pelajaran dikaitkan ke lembaganya agar raport, nilai, dan akses guru terpisah dengan benar. Klik tombol ⚖️ Skema Penilaian pada baris lembaga untuk mengatur istilah periode (Semester/Triwulan), nama periode, nama & bobot komponen nilai, dan komponen sendiri.",
     fields: [{ id: "nama", label: "Nama Lembaga (mis. SMP, TPQ)" }, { id: "kode", label: "Kode singkat (opsional)", opsional: true }, { id: "jenis", label: "Pengelompokan santri", options: LEMBAGA_JENIS }, { id: "id_kepala", label: "Kepala lembaga (akun; namanya otomatis tampil di raport)", ref: "akun", kosong: "(belum dipilih — pakai isian manual)" }] },
   { key: "kelas", label: "Kelas", fields: [{ id: "nama_kelas", label: "Nama Kelas" }, { id: "wali_kelas", label: "Wali Kelas" },
     { id: "id_lembaga", label: "Lembaga", ref: "lembaga", jenis: "sekolah" }, { id: "tingkat", label: "Tingkat untuk peringkat paralel (mis. 7)", opsional: true }] },
@@ -897,7 +897,7 @@ Router.add("master", async (root, params) => {
           ${items.length === 0 ? `<div class="empty-state">Belum ada data.</div>` : `
           <div class="table-wrap"><table class="data-table">
             <tr>${tab.fields.map(f => `<th>${esc(f.label.replace(/ \(.*\)$/, ""))}</th>`).join("")}${isAdmin ? "<th>Aksi</th>" : ""}</tr>
-            ${items.map(item => `<tr>${tab.fields.map(f => `<td>${sel(f, item, lembaga)}</td>`).join("")}${isAdmin ? `<td><button class="btn btn-secondary btn-sm" onclick='editMaster("${tab.key}","${esc(item.id)}")'>Edit</button></td>` : ""}</tr>`).join("")}
+            ${items.map(item => `<tr>${tab.fields.map(f => `<td>${sel(f, item, lembaga)}</td>`).join("")}${isAdmin ? `<td><button class="btn btn-secondary btn-sm" onclick='editMaster("${tab.key}","${esc(item.id)}")'>Edit</button>${tab.key === "lembaga" ? ` <button class="btn btn-primary btn-sm" onclick='bukaSkemaLembaga("${esc(item.id)}")'>⚖️ Skema Penilaian</button>` : ""}</td>` : ""}</tr>`).join("")}
           </table></div>`}
         </div>
       `;

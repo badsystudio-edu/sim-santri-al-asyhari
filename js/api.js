@@ -29,7 +29,9 @@ const Api = {
         Auth.clear();
         Router.go("login");
       }
-      throw new Error((json.error && json.error.message) || "Terjadi kesalahan.");
+      const galat = new Error((json.error && json.error.message) || "Terjadi kesalahan.");
+      galat.code = json.error && json.error.code;
+      throw galat;
     }
     return json.data;
   },

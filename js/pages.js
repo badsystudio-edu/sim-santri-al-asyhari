@@ -473,10 +473,12 @@ Router.add("hafalan", async (root) => {
       body.innerHTML = `<div class="loading">Memuat riwayat...</div>`;
       try {
         const data = await Api.call("hafalan.list", { id_santri: idSantri });
+        const pf = Auth.getProfil() || {};
+        let editHafId = null;
         body.innerHTML = `
           ${bisaInput ? `
           <div class="card">
-            <h3>Catat Setoran Baru</h3>
+            <h3 id="hf-judul">Catat Setoran Baru</h3>
             <form id="form-hafalan">
               <div class="grid-2">
                 <div class="field"><label>Juz</label>
@@ -500,18 +502,37 @@ Router.add("hafalan", async (root) => {
               </div>
               <div class="field"><label>Catatan (opsional)</label><textarea id="hf-catatan" rows="2"></textarea></div>
               <button class="btn btn-primary btn-block" type="submit">Simpan Setoran</button>
+              <button class="btn btn-secondary btn-block mt-1" type="button" id="hf-batal" style="display:none;">Batal Ubah</button>
             </form>
           </div>` : ""}
           <div class="card">
             <h3>Riwayat Hafalan</h3>
             ${(data.items || []).length === 0 ? `<div class="empty-state">Belum ada riwayat setoran.</div>` : `
             <div class="table-wrap"><table class="data-table">
-              <tr><th>Tanggal</th><th>Juz</th><th>Surah &amp; Halaman</th><th>Jenis</th><th>Catatan</th></tr>
-              ${(data.items || []).map(h => `<tr><td>${h.tanggal}</td><td><span class="chip chip-juz">Juz ${h.juz}</span></td><td>${esc(h.surah)} &middot; ${esc(teksHalaman(h))}</td><td>${h.jenis_setoran}</td><td>${h.catatan || "-"}</td></tr>`).join("")}
+              <tr><th>Tanggal</th><th>Juz</th><th>Surah &amp; Halaman</th><th>Jenis</th><th>Catatan</th>${bisaInput ? "<th></th>" : ""}</tr>
+              ${(data.items || []).map(h => `<tr><td>${h.tanggal}</td><td><span class="chip chip-juz">Juz ${h.juz}</span></td><td>${esc(h.surah)} &middot; ${esc(teksHalaman(h))}</td><td>${h.jenis_setoran}</td><td>${h.catatan || "-"}</td>${bisaInput ? `<td style="white-space:nowrap;">${(pf.peran === "admin" || h.dicatat_oleh === pf.nama) ? `<button class="btn btn-secondary btn-sm" data-haf-ubah="${esc(h.id)}">Ubah</button> <button class="btn btn-danger btn-sm" data-haf-hapus="${esc(h.id)}">Hapus</button>` : ""}</td>` : ""}</tr>`).join("")}
             </table></div>`}
           </div>
         `;
 
+        body.querySelectorAll("[data-haf-hapus]").forEach(b => b.addEventListener("click", async () => {
+          if (!confirm("Hapus setoran ini?")) return;
+          try { await Api.call("hafalan.hapus", { id: b.dataset.hafHapus }); RefCache.invalidate("dashboard"); muatHafalan(); } catch (err) { alert(err.message); }
+        }));
+        body.querySelectorAll("[data-haf-ubah]").forEach(b => b.addEventListener("click", () => {
+          const h = (data.items || []).find(x => String(x.id) === b.dataset.hafUbah);
+          if (!h) return;
+          editHafId = h.id;
+          document.getElementById("hf-juz").value = h.juz; document.getElementById("hf-surah").value = h.surah;
+          document.getElementById("hf-awal").value = h.halaman_awal || ""; document.getElementById("hf-akhir").value = h.halaman_akhir || "";
+          document.getElementById("hf-jenis").value = h.jenis_setoran; document.getElementById("hf-catatan").value = h.catatan || "";
+          document.getElementById("hf-judul").textContent = "Ubah Setoran";
+          const sb = document.querySelector("#form-hafalan button[type=submit]"); if (sb) sb.textContent = "Simpan Perubahan";
+          document.getElementById("hf-batal").style.display = "block";
+          document.getElementById("form-hafalan").scrollIntoView({ behavior: "smooth" });
+        }));
+        const batalHaf = document.getElementById("hf-batal");
+        if (batalHaf) batalHaf.addEventListener("click", () => muatHafalan());
         const form = document.getElementById("form-hafalan");
         if (form) {
           form.addEventListener("submit", async (e) => {
@@ -520,6 +541,7 @@ Router.add("hafalan", async (root) => {
             btn.disabled = true; btn.textContent = "Menyimpan...";
             try {
               await Api.call("hafalan.save", {
+                id: editHafId || undefined,
                 id_santri: idSantri,
                 juz: document.getElementById("hf-juz").value,
                 surah: document.getElementById("hf-surah").value,
@@ -897,7 +919,7 @@ Router.add("master", async (root, params) => {
           ${items.length === 0 ? `<div class="empty-state">Belum ada data.</div>` : `
           <div class="table-wrap"><table class="data-table">
             <tr>${tab.fields.map(f => `<th>${esc(f.label.replace(/ \(.*\)$/, ""))}</th>`).join("")}${isAdmin ? "<th>Aksi</th>" : ""}</tr>
-            ${items.map(item => `<tr>${tab.fields.map(f => `<td>${sel(f, item, lembaga)}</td>`).join("")}${isAdmin ? `<td><button class="btn btn-secondary btn-sm" onclick='editMaster("${tab.key}","${esc(item.id)}")'>Edit</button>${tab.key === "lembaga" ? ` <button class="btn btn-primary btn-sm" onclick='bukaSkemaLembaga("${esc(item.id)}")'>⚖️ Skema Penilaian</button>` : ""}</td>` : ""}</tr>`).join("")}
+            ${items.map(item => `<tr>${tab.fields.map(f => `<td>${sel(f, item, lembaga)}</td>`).join("")}${isAdmin ? `<td><button class="btn btn-secondary btn-sm" onclick='editMaster("${tab.key}","${esc(item.id)}")'>Edit</button> <button class="btn btn-danger btn-sm" onclick='hapusMaster("${tab.key}","${esc(item.id)}")'>Hapus</button>${tab.key === "lembaga" ? ` <button class="btn btn-primary btn-sm" onclick='bukaSkemaLembaga("${esc(item.id)}")'>⚖️ Skema Penilaian</button>` : ""}</td>` : ""}</tr>`).join("")}
           </table></div>`}
         </div>
       `;
@@ -973,7 +995,7 @@ Router.add("prestasi", async (root) => {
         body.innerHTML = `
           ${isAdmin ? `
           <div class="card">
-            <h3>Tambah Prestasi</h3>
+            <h3 id="pr-judul">Tambah Prestasi</h3>
             <form id="form-prestasi">
               <div class="field"><label>Nama Prestasi</label><input type="text" id="pr-nama" required></div>
               <div class="grid-2">
@@ -983,6 +1005,7 @@ Router.add("prestasi", async (root) => {
               <div class="field"><label>Keterangan</label><textarea id="pr-ket" rows="2"></textarea></div>
               <div class="field"><label>Bukti / Sertifikat (opsional)</label><input type="file" id="pr-file" accept="image/*,application/pdf"></div>
               <button class="btn btn-primary btn-block" type="submit">Simpan Prestasi</button>
+              <button class="btn btn-secondary btn-block mt-1" type="button" id="pr-batal" style="display:none;">Batal Ubah</button>
             </form>
           </div>` : ""}
           <div class="card">
@@ -992,9 +1015,28 @@ Router.add("prestasi", async (root) => {
                 <b>${p.nama_prestasi}</b> &mdash; ${p.tingkat}<br>
                 <span class="text-muted text-sm">${p.tanggal} &bull; ${p.keterangan || "-"}</span>
                 ${p.url_berkas ? `<br><a href="${p.url_berkas}" target="_blank" class="text-sm">Lihat berkas &rarr;</a>` : ""}
+                ${isAdmin ? `<div class="mt-1"><button class="btn btn-secondary btn-sm" data-pr-ubah="${esc(p.id)}">Ubah</button> <button class="btn btn-danger btn-sm" data-pr-hapus="${esc(p.id)}">Hapus</button></div>` : ""}
               </div>`).join("")}
           </div>
         `;
+        let editPrId = null;
+        body.querySelectorAll("[data-pr-hapus]").forEach(b => b.addEventListener("click", async () => {
+          if (!confirm("Hapus prestasi ini?")) return;
+          try { await Api.call("prestasi.hapus", { id: b.dataset.prHapus }); muat(); } catch (err) { alert(err.message); }
+        }));
+        body.querySelectorAll("[data-pr-ubah]").forEach(b => b.addEventListener("click", () => {
+          const p = (data.items || []).find(x => String(x.id) === b.dataset.prUbah);
+          if (!p) return;
+          editPrId = p.id;
+          document.getElementById("pr-nama").value = p.nama_prestasi; document.getElementById("pr-tingkat").value = p.tingkat;
+          document.getElementById("pr-tanggal").value = p.tanggal || ""; document.getElementById("pr-ket").value = p.keterangan || "";
+          document.getElementById("pr-judul").textContent = "Ubah Prestasi";
+          const sb = document.querySelector("#form-prestasi button[type=submit]"); if (sb) sb.textContent = "Simpan Perubahan";
+          document.getElementById("pr-batal").style.display = "block";
+          document.getElementById("form-prestasi").scrollIntoView({ behavior: "smooth" });
+        }));
+        const batalPr = document.getElementById("pr-batal");
+        if (batalPr) batalPr.addEventListener("click", () => muat());
         const form = document.getElementById("form-prestasi");
         if (form) {
           form.addEventListener("submit", async (e) => {
@@ -1004,6 +1046,7 @@ Router.add("prestasi", async (root) => {
             try {
               const payload = {
                 data: {
+                  id: editPrId || undefined,
                   id_santri: idSantri,
                   nama_prestasi: document.getElementById("pr-nama").value,
                   tingkat: document.getElementById("pr-tingkat").value,
@@ -1228,6 +1271,7 @@ Router.add("akun", async (root, params) => {
               <td style="white-space:nowrap;">
                 <button class="btn btn-secondary btn-sm" onclick="Router.go('akun',{edit:'${a.id}'})">Edit</button>
                 <button class="btn btn-secondary btn-sm" onclick='resetSandiCepat("${a.id}")'>Reset Sandi</button>
+                ${String(a.id) !== String((Auth.getProfil() || {}).id) ? `<button class="btn btn-danger btn-sm" onclick='hapusAkun("${a.id}")'>Hapus</button>` : ""}
                 ${a.peran !== "wali_santri" ? `<button class="btn btn-secondary btn-sm" onclick='ttdAkun("${a.id}")'>TTD</button>` : ""}
                 <button class="btn btn-secondary btn-sm" onclick='toggleAkun("${a.id}")'>${a.status === "aktif" ? "Nonaktifkan" : "Aktifkan"}</button>
               </td>

@@ -63,7 +63,7 @@ async function profilSantriHtml(data, opsi) {
       </div>
       <div class="flex gap-1 mt-2" style="flex-wrap:wrap;">
         <button class="btn btn-primary" onclick="bukaKartuSantri('${esc(s.id)}')">🪪 Kartu Tanda Santri</button>
-        ${!opsi.wali && isAdmin ? `<button class="btn btn-secondary" onclick="Router.go('santri',{form:1, editId:'${esc(s.id)}'})">Edit Data</button>` : ""}
+        ${!opsi.wali && isAdmin ? `<button class="btn btn-secondary" onclick="Router.go('santri',{form:1, editId:'${esc(s.id)}'})">Edit Data</button> <button class="btn btn-danger" onclick='hapusSantri("${esc(s.id)}", ${JSON.stringify(String(s.nama))})'>Hapus Santri</button>` : ""}
         ${!opsi.wali && adminPimpinan ? `<button class="btn btn-accent" onclick="Router.go('laporan',{id:'${esc(s.id)}'})">Cetak Laporan</button>` : ""}
       </div>
     </div>
@@ -1640,4 +1640,37 @@ window.bukaSkemaLembaga = async function (id) {
     if (!confirm("Kembali memakai pengaturan umum untuk lembaga ini?")) return;
     try { await Api.call("lembaga.skemaSimpan", { id, gunakan_umum: true }); selesai(); } catch (err) { q("sk-pesan").innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`; }
   });
+};
+
+
+// ======================= HAPUS DATA (master, santri, akun) =======================
+
+function segarkanSetelahHapus() {
+  try { RefCache.invalidateAll(); } catch (e) { /* abaikan */ }
+}
+
+window.hapusMaster = async function (entity, id) {
+  const pesan = entity === "bab" ? "Hapus bab ini? Nilai yang sudah terisi pada bab ini tidak ikut terhapus." : (entity === "mapel" ? "Hapus mata pelajaran ini? Bab milik mapel ini ikut terhapus. Mapel yang sudah punya nilai tidak dapat dihapus." : "Hapus data ini? Data yang masih dipakai tidak dapat dihapus (nonaktifkan saja).");
+  if (!confirm(pesan)) return;
+  try { await Api.call("master.hapus", { entity, id }); segarkanSetelahHapus(); Router.render(); }
+  catch (err) { alert(err.message); }
+};
+
+window.hapusSantri = async function (id, nama) {
+  if (!confirm(`Hapus santri "${nama}"? Tindakan ini tidak dapat dibatalkan.`)) return;
+  const selesai = (h) => { segarkanSetelahHapus(); alert(h.pesan + (h.akun_wali_dihapus ? " Akun wali ikut dihapus." : "")); Router.go("santri"); };
+  try { selesai(await Api.call("santri.hapus", { id })); }
+  catch (err) {
+    if (err.code !== "MASIH_ADA_DATA") { alert(err.message); return; }
+    const ketik = prompt(err.message + "\n\nUntuk MENGHAPUS PERMANEN santri beserta semua data tersebut, ketik nama santri persis:\n" + nama);
+    if (ketik === null) return;
+    if (String(ketik).trim().toLowerCase() !== String(nama).trim().toLowerCase()) { alert("Nama tidak cocok. Penghapusan dibatalkan."); return; }
+    try { selesai(await Api.call("santri.hapus", { id, paksa: true })); } catch (e2) { alert(e2.message); }
+  }
+};
+
+window.hapusAkun = async function (id) {
+  if (!confirm("Hapus akun ini secara permanen? Pemilik akun tidak dapat masuk lagi. (Untuk sementara, gunakan Nonaktifkan.)")) return;
+  try { await Api.call("akun.hapus", { id }); segarkanSetelahHapus(); Router.render(); }
+  catch (err) { alert(err.message); }
 };

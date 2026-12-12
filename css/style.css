@@ -660,3 +660,14 @@ code.tersalin { background: #A7F3D0; border-color: #34D399; }
 .rp-pdf-frame { width: 100%; height: 80vh; min-height: 560px; border: 1px solid #CBD5E1; border-radius: 8px; background: #fff; }
 .rb-daftar { max-height: 260px; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 10px; padding: 6px 10px; }
 .rb-baris { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-weight: 500; margin: 0; }
+
+/* ---- Isi Raport: label dan kotak isian tidak saling menimpa; kotak isian secukupnya ---- */
+.ir-butir { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ir-butir > span { flex: 1 1 220px; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.ir-butir > select, .ir-butir > input[type="number"], .ir-butir > input[type="text"] { width: 150px; max-width: 150px; flex: 0 0 150px; height: 40px; }
+.ir-butir > .ir-cek { flex: 0 0 auto; }
+.ir-butir input[type="checkbox"] { width: 20px; height: 20px; flex: 0 0 auto; }
+.ir-sub { margin-top: 12px; }
+@media (max-width: 480px) { .ir-butir > span { flex-basis: 100%; } .ir-butir > select, .ir-butir > input[type="number"] { flex: 1 1 100%; width: 100%; max-width: none; } }
+.data-table input[type="number"] { width: 100%; min-width: 64px; max-width: 120px; }
+.data-table input[type="text"] { max-width: 260px; }

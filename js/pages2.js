@@ -558,8 +558,8 @@ Router.add("nilai", async (root) => {
     const csv = (s) => String(s || "").split(",").map(x => x.trim()).filter(Boolean);
     // Semua kelas (lembaga sekolah) dan kelompok (lembaga TPQ) yang boleh dipilih akun ini.
     const grupList = [];
-    (kelasRes.items || []).forEach(k => { if (!guru || csv(profil.kelas_diampu).indexOf(k.id) !== -1) grupList.push({ tipe: "kelas", id: k.id, nama: k.nama_kelas, lembaga: lembagaGrup(lembaga, k, "kelas") }); });
-    (kelompokRes.items || []).forEach(k => { if (!guru || csv(profil.kelompok_diampu).indexOf(k.id) !== -1) grupList.push({ tipe: "kelompok", id: k.id, nama: k.nama_kelompok, lembaga: lembagaGrup(lembaga, k, "kelompok") }); });
+    (kelasRes.items || []).forEach(k => { if (!guru || csv(profil.kelas_diampu).indexOf(k.id) !== -1) grupList.push({ tipe: "kelas", id: k.id, nama: k.nama_kelas, tingkat: k.tingkat, lembaga: lembagaGrup(lembaga, k, "kelas") }); });
+    (kelompokRes.items || []).forEach(k => { if (!guru || csv(profil.kelompok_diampu).indexOf(k.id) !== -1) grupList.push({ tipe: "kelompok", id: k.id, nama: k.nama_kelompok, tingkat: k.tingkat, lembaga: lembagaGrup(lembaga, k, "kelompok") }); });
     const mapelSaya = csv(profil.mapel);
     const mapelMaster = (mapelRes.items || []).filter(m => m.status !== "nonaktif");
     const jenisUjian = (ujianRes.items || []).filter(u => u.status !== "nonaktif");
@@ -602,10 +602,12 @@ Router.add("nilai", async (root) => {
     // Isi pilihan mapel sesuai lembaga grup yang dipilih (+ mapel yang diampu bila akun guru).
     function isiMapel() {
       const { g } = grupTerpilih();
-      let nama = mapelMaster.filter(m => !m.id_lembaga || (g && String(m.id_lembaga) === String(g.lembaga))).map(m => m.nama_mapel);
+      // mapel milik lembaga grup ini; mapel khusus tingkat hanya muncul di kelas/kelompok bertingkat yang sesuai
+      const tingkatCocok = (m) => { const t = String(m.tingkat || "").split(/[,;]/).map(x => x.trim().toLowerCase()).filter(Boolean); return t.length === 0 || (g && String(g.tingkat || "").trim() !== "" && t.indexOf(String(g.tingkat).trim().toLowerCase()) !== -1); };
+      let nama = mapelMaster.filter(m => (!m.id_lembaga || (g && String(m.id_lembaga) === String(g.lembaga))) && tingkatCocok(m)).map(m => m.nama_mapel);
       if (guru && mapelSaya.length) nama = nama.filter(n => mapelSaya.indexOf(n) !== -1);
       el("nl-mapel").innerHTML = (bisaInput ? "" : `<option value="">(semua mapel)</option>`) + (nama.length === 0 && bisaInput
-        ? `<option value="">(belum ada mapel untuk lembaga ini)</option>` : nama.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join(""));
+        ? `<option value="">(belum ada mapel untuk kelas/kelompok ini — periksa Tingkat & penugasan mapel)</option>` : nama.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join(""));
     }
     const pilihan = () => {
       const jenisVal = bisaInput ? el("nl-jenis").value : "harian";
